@@ -195,7 +195,7 @@ export function FranchiseAgreementCard({ candidateDbId }: { candidateDbId?: stri
           ) : (
             <>
               <p className="text-xs text-muted-foreground">
-                Sent {when(open?.sent_at)}{open?.sent_by_email ? ` by ${open.sent_by_email}` : ""}. The prospect's signing screen is not live yet.
+                Sent {when(open?.sent_at)}{open?.sent_by_email ? ` by ${open.sent_by_email}` : ""}. The prospect signs in their portal, under Step 5.
               </p>
               <div>
                 <div className="text-xs font-semibold mb-1">Signers</div>

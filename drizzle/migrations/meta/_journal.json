@@ -281,6 +281,13 @@
       "when": 1796595896505,
       "tag": "0039_fa_seven_day_wait",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796596788601,
+      "tag": "0040_portal_my_agreement_signing",
+      "breakpoints": true
     }
   ]
 }

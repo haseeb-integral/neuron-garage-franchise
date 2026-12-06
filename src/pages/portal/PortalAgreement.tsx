@@ -1,0 +1,376 @@
+import { useState } from "react";
+import { Link, Navigate } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { FunctionsHttpError } from "@supabase/supabase-js";
+import { ArrowLeft, Check, Loader2, Plus, ShieldCheck, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/contexts/AuthContext";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { AgreementViewer } from "@/components/portal/AgreementViewer";
+import { US_STATE_NAME_TO_ABBR } from "@/lib/usStates";
+import {
+  ESIGN_CONSENT_AGREE, ESIGN_CONSENT_FULL_TEXT, ESIGN_CONSENT_INTRO, ESIGN_CONSENT_POINTS, ESIGN_CONSENT_TITLE, ESIGN_CONSENT_VERSION,
+} from "@/lib/portalForms/esign";
+import { formatAgreementDay } from "@/lib/franchiseAgreement";
+import logo from "@/assets/neuron-garage-logo.png";
+import {
+  FA_COMPONENT_ORDER, setupProblems, typedNameMatches, type FaComponent, type FaOwner, type FaPerson, type FaSetup,
+} from "../../../supabase/functions/_shared/faSigning";
+
+const STATE_ABBRS = [...new Set(Object.values(US_STATE_NAME_TO_ABBR))].sort();
+
+interface SigningView {
+  state: "none" | "open";
+  packet_status: string;
+  geographic_area: string;
+  signer: { name: string; email: string };
+  setup: FaSetup | null;
+  setup_locked: boolean;
+  prefill: { address: string; partnered: boolean | null; spouse_name: string; spouse_email: string };
+  consented_at: string | null;
+  required: FaComponent[];
+  signed: { component: FaComponent; signed_at: string; signer_name: string }[];
+  others: { role: "spouse" | "owner"; name: string; email: string }[];
+  gates: { fdd: { ok: boolean; earliest: string | null }; agreement: { ok: boolean; earliest: string } };
+  document: { url?: string | null; file_name: string; sha256: string; page_count: number; pages: Record<FaComponent, number> | null } | null;
+}
+
+async function call(body: Record<string, unknown>): Promise<SigningView> {
+  const { data, error } = await supabase.functions.invoke("fa-sign", { body });
+  if (error) {
+    let message = "Please try again.";
+    if (error instanceof FunctionsHttpError) {
+      try { message = (await error.context.json())?.error ?? message; } catch { /* keep default */ }
+    }
+    throw new Error(message);
+  }
+  return data as SigningView;
+}
+
+// Wording approved by Sam Reed on Dec 6, 2026.
+const ITEMS: Record<FaComponent, { title: string; text: string }> = {
+  signature_page: { title: "1. Signature page (page 40)", text: "This is your signature on the Franchise Agreement itself. If you sign as an LLC, sign with the LLC name and your title. Example: XYZ LLC, Susan Doe, Sole Member." },
+  exhibit_a: { title: "2. Exhibit A: Geographic Area", text: "This shows the area where you will run camps. Please read it and sign to confirm." },
+  exhibit_b: { title: "3. Exhibit B: Spouse or Partner Consent", text: "Your spouse or domestic partner signs this. We will email them their own private link." },
+  exhibit_c: { title: "4. Exhibit C: LLC Information", text: "This lists your LLC and its owners. Check that it is right, then sign." },
+  exhibit_d: { title: "5. Exhibit D: Personal Guaranty", text: "Sign as yourself. Do not add the LLC name or a title." },
+};
+
+const today = () => new Date().toLocaleDateString("en-US", { timeZone: "America/Denver", year: "numeric", month: "long", day: "numeric" });
+const signedWhen = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "long", timeStyle: "short" });
+
+type Stage = "guide" | "setup" | "consent" | "sign";
+
+export default function PortalAgreement() {
+  const { session, loading, accessChecked, role, portalCandidateId } = useAuth();
+  const qc = useQueryClient();
+  const key = ["portal-agreement-sign", portalCandidateId];
+  const q = useQuery({
+    queryKey: key, enabled: !!portalCandidateId, staleTime: Infinity, refetchOnWindowFocus: false,
+    queryFn: () => call({ action: "status" }),
+  });
+  const [stage, setStage] = useState<Stage | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [viewerReady, setViewerReady] = useState(false);
+  const [jump, setJump] = useState<{ page: number; n: number } | null>(null);
+
+  if (loading || (session && !accessChecked)) return <div className="min-h-screen flex items-center justify-center text-sm text-muted-foreground">Loading…</div>;
+  if (!session) return <Navigate to="/portal/sign-in" replace state={{ from: "/portal/agreement" }} />;
+  if (!portalCandidateId) return <Navigate to={role ? "/" : "/portal/sign-in"} replace />;
+
+  const d = q.data;
+  /** Server replies after a change carry no fresh file link, so keep the one already loaded. */
+  const act = async (body: Record<string, unknown>, after?: (v: SigningView) => void) => {
+    setBusy(true);
+    try {
+      const next = await call(body);
+      qc.setQueryData<SigningView>(key, (prev) => ({ ...next, document: next.document ? { ...next.document, url: prev?.document?.url ?? null } : null }));
+      qc.invalidateQueries({ queryKey: ["portal-agreement-signing-status", portalCandidateId] });
+      after?.(next);
+    } catch (e) {
+      toast.error("That did not work", { description: e instanceof Error ? e.message : "Please try again." });
+    } finally { setBusy(false); }
+  };
+
+  const current: Stage = stage ?? (d?.setup && d.consented_at ? "sign" : "guide");
+  const afterGuide = () => setStage(!d?.setup ? "setup" : !d.consented_at ? "consent" : "sign");
+  const allSigned = !!d?.setup && d.required.length > 0 && d.required.every((c) => d.signed.some((s) => s.component === c));
+
+  return (
+    <div className="min-h-screen bg-background text-foreground">
+      <header className="bg-portal-navy text-portal-navy-foreground">
+        <div className="mx-auto max-w-6xl px-5 py-4 flex items-center justify-between gap-3">
+          <Link to="/portal" className="inline-flex items-center gap-2 rounded-md bg-portal-red px-3 py-1.5 text-sm font-semibold text-portal-red-foreground hover:bg-portal-red/90"><ArrowLeft className="h-4 w-4" /> Back to your path</Link>
+          <img src={logo} alt="Neuron Garage" className="h-8 w-auto rounded bg-background p-0.5" />
+        </div>
+      </header>
+      <main className={`mx-auto px-5 py-6 space-y-5 ${current === "sign" ? "max-w-6xl" : "max-w-3xl"}`}>
+        <h1 className="text-2xl font-extrabold text-portal-navy">Signing your Franchise Agreement</h1>
+
+        {q.isLoading && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</p>}
+        {q.isError && <div role="alert" className="rounded-lg border border-destructive p-4 space-y-3">
+          <p className="text-sm">Your agreement could not be loaded.</p>
+          <Button variant="outline" onClick={() => q.refetch()}>Try again</Button>
+        </div>}
+
+        {d?.state === "none" && <div className="rounded-xl border p-5 text-sm space-y-2">
+          <p className="font-semibold">Your agreement is not ready to sign yet.</p>
+          <p className="text-muted-foreground">The Neuron Garage team will tell you when it is ready. Questions? Kaylie Reed, kaylie.reed@neurongarage.com, (970) 239-1054.</p>
+        </div>}
+
+        {d?.state === "open" && current === "guide" && (
+          <section className="rounded-xl border p-6 space-y-4" data-testid="fa-guide">
+            <p className="text-lg font-semibold text-portal-navy">Today you sign 1 agreement. It has up to 5 places to sign. We will walk you through each one.</p>
+            <p className="text-sm">You can read, zoom, and download the full agreement at any time.</p>
+            <p className="text-sm"><span className="font-semibold">Not signed today:</span> the Item 23 Receipt (already done), the Facility Use Agreement Addendum, and the General Release.</p>
+            <p className="text-sm">Questions? Kaylie Reed, kaylie.reed@neurongarage.com, (970) 239-1054.</p>
+            <Button className="bg-portal-navy text-portal-navy-foreground hover:bg-portal-navy/90" onClick={afterGuide}>
+              {d.setup && d.consented_at ? "Go to my agreement" : "Get started"}
+            </Button>
+          </section>
+        )}
+
+        {d?.state === "open" && current === "setup" && (
+          <SetupForm view={d} busy={busy} onSave={(setup) => act({ action: "save_setup", setup }, (v) => setStage(v.consented_at ? "sign" : "consent"))} />
+        )}
+
+        {d?.state === "open" && current === "consent" && (
+          <ConsentCard busy={busy} onAgree={() => act({ action: "consent", consent_text: ESIGN_CONSENT_FULL_TEXT, consent_version: ESIGN_CONSENT_VERSION }, () => setStage("sign"))} />
+        )}
+
+        {d?.state === "open" && current === "sign" && d.setup && (
+          <>
+            {allSigned && <div role="status" className="rounded-xl border-2 border-success bg-success/10 p-4 text-sm space-y-1" data-testid="fa-all-signed">
+              <p className="font-bold text-success flex items-center gap-2"><Check className="h-4 w-4" /> You have signed all of your items.</p>
+              <p>{d.others.length
+                ? `Next, ${d.others.map((o) => o.name).join(" and ")} will sign through a private emailed link. Then Neuron Garage signs.`
+                : "Next, Neuron Garage signs."} When everyone has signed, we will email you a link to the fully signed agreement.</p>
+            </div>}
+            {!allSigned && !d.gates.fdd.ok && <GateNote text={d.gates.fdd.earliest
+              ? `You cannot sign yet. The law requires a waiting period after you receive the FDD. You can sign on or after ${formatAgreementDay(d.gates.fdd.earliest)}.`
+              : "You cannot sign yet. We do not have a record of when you received the FDD. Please contact us."} />}
+            {!allSigned && d.gates.fdd.ok && !d.gates.agreement.ok && <GateNote text={d.gates.agreement.earliest
+              ? `You cannot sign yet. You need to have your finished agreement for 7 days. You can sign on or after ${formatAgreementDay(d.gates.agreement.earliest)}.`
+              : "You cannot sign yet. Your finished agreement has not been emailed to you. Please contact us."} />}
+
+            <div className="grid gap-6 lg:grid-cols-[1.25fr_1fr] items-start">
+              <div className="lg:sticky lg:top-4">
+                {d.document
+                  ? <AgreementViewer url={d.document.url ?? null} sha256={d.document.sha256} fileName={d.document.file_name}
+                      jump={jump} onReady={setViewerReady} onRetry={() => q.refetch()} />
+                  : <p role="alert" className="rounded-md border border-destructive p-4 text-sm">Your agreement file is not ready. Please contact us.</p>}
+              </div>
+              <ol className="space-y-3" aria-label="Places to sign">
+                {FA_COMPONENT_ORDER.map((c) => (
+                  <SignItem key={c} component={c} view={d} busy={busy} canSign={viewerReady && d.gates.fdd.ok && d.gates.agreement.ok && d.packet_status === "sent"}
+                    viewerReady={viewerReady}
+                    onJump={() => { const page = d.document?.pages?.[c]; if (page) setJump({ page, n: Date.now() }); }}
+                    onSign={(typed, printed) => act({ action: "sign", component: c, typed_name: typed, printed_name: printed }, () => toast.success("Signed", { description: ITEMS[c].title }))} />
+                ))}
+                {!d.setup_locked && <li><Button variant="outline" size="sm" onClick={() => setStage("setup")}>Change my setup answers</Button></li>}
+              </ol>
+            </div>
+          </>
+        )}
+      </main>
+    </div>
+  );
+}
+
+function GateNote({ text }: { text: string }) {
+  return <p role="status" data-testid="fa-gate" className="rounded-xl border-2 border-portal-yellow bg-portal-yellow/15 p-4 text-sm font-medium">{text}</p>;
+}
+
+function ConsentCard({ busy, onAgree }: { busy: boolean; onAgree: () => void }) {
+  const [ok, setOk] = useState(false);
+  return (
+    <section className="rounded-xl border p-6 space-y-4" data-testid="fa-consent">
+      <div className="flex items-center gap-2"><ShieldCheck className="h-6 w-6 text-portal-navy" /><h2 className="text-xl font-bold text-portal-navy">{ESIGN_CONSENT_TITLE}</h2></div>
+      <p className="text-sm leading-relaxed">{ESIGN_CONSENT_INTRO}</p>
+      <ul className="space-y-2 text-sm">
+        {ESIGN_CONSENT_POINTS.map((pt) => <li key={pt.label}><span className="font-semibold">{pt.label}{pt.label.endsWith("?") ? "" : ":"}</span> {pt.text}</li>)}
+      </ul>
+      <label className="flex items-start gap-2.5 text-sm font-medium cursor-pointer">
+        <Checkbox checked={ok} onCheckedChange={(v) => setOk(!!v)} className="mt-0.5" /> {ESIGN_CONSENT_AGREE}
+      </label>
+      <Button disabled={!ok || busy} className="bg-portal-navy text-portal-navy-foreground hover:bg-portal-navy/90" onClick={onAgree}>
+        {busy && <Loader2 className="h-4 w-4 animate-spin" />} Continue
+      </Button>
+    </section>
+  );
+}
+
+const blankPerson = (name = "", address = ""): FaPerson => ({ name, address, title: "" });
+
+function SetupForm({ view, busy, onSave }: { view: SigningView; busy: boolean; onSave: (s: FaSetup) => void }) {
+  const me = view.signer.name, addr = view.prefill.address;
+  const [s, setS] = useState<FaSetup>(() => view.setup ?? {
+    signing_as: "llc", llc_name: "", llc_state: "", title: "",
+    partnered: view.prefill.partnered ?? false, spouse_name: view.prefill.spouse_name, spouse_email: view.prefill.spouse_email,
+    owners: [{ ...blankPerson(me, addr), percent: 100, email: "" }], officers: [blankPerson(me, addr)], records_address: addr, principals: [blankPerson(me, addr)],
+  });
+  const [answeredPartner, setAnsweredPartner] = useState(!!view.setup || view.prefill.partnered !== null);
+  const [tried, setTried] = useState(false);
+  const set = (patch: Partial<FaSetup>) => setS((p) => ({ ...p, ...patch }));
+  const llc = s.signing_as === "llc";
+  // The prospect's own title is the same on the signature page and in the owner list.
+  const full: FaSetup = llc ? { ...s, owners: s.owners.map((o, i) => (i === 0 ? { ...o, name: me, title: s.title } : o)) } : s;
+  const problems = [...(answeredPartner ? [] : ["Tell us if you are married or have a domestic partner."]), ...setupProblems(full, view.signer.email)];
+  const knewPartner = !view.setup && view.prefill.partnered === true && !!view.prefill.spouse_email;
+
+  return (
+    <section className="rounded-xl border p-6 space-y-6" data-testid="fa-setup">
+      <h2 className="text-xl font-bold text-portal-navy">A few questions first</h2>
+
+      <fieldset className="space-y-2">
+        <legend className="text-sm font-semibold">Are you signing as an LLC or in your own name?</legend>
+        <RadioGroup value={s.signing_as} onValueChange={(v) => set({ signing_as: v as FaSetup["signing_as"] })} className="space-y-1">
+          <label className="flex items-center gap-2 text-sm"><RadioGroupItem value="llc" /> As an LLC</label>
+          <label className="flex items-center gap-2 text-sm"><RadioGroupItem value="individual" /> In my own name</label>
+        </RadioGroup>
+        {!llc && <p className="text-xs text-muted-foreground">Signing in your own name skips Exhibit C and Exhibit D.</p>}
+      </fieldset>
+
+      {llc && (
+        <div className="space-y-5">
+          <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
+            <div><Label htmlFor="llc-name">LLC legal name</Label><Input id="llc-name" value={s.llc_name} maxLength={200} onChange={(e) => set({ llc_name: e.target.value })} placeholder="XYZ LLC" /></div>
+            <div>
+              <Label htmlFor="llc-state">State where the LLC was formed</Label>
+              <Select value={s.llc_state} onValueChange={(v) => set({ llc_state: v })}>
+                <SelectTrigger id="llc-state"><SelectValue placeholder="State" /></SelectTrigger>
+                <SelectContent>{STATE_ABBRS.map((a) => <SelectItem key={a} value={a}>{a}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+          </div>
+          <div><Label htmlFor="llc-title">Your title</Label><Input id="llc-title" value={s.title} maxLength={120} onChange={(e) => set({ title: e.target.value })} placeholder="Sole Member" /></div>
+
+          <PeopleRows title="Owners of the LLC" help="List every owner. The percents must add up to 100. Each other owner gets their own private signing link by email."
+            rows={s.owners} lockFirst me={me} myTitle={s.title} owner addLabel="Add another owner"
+            onChange={(rows) => set({ owners: rows as FaOwner[] })} blank={() => ({ ...blankPerson(), percent: 0, email: "" })} />
+          <PeopleRows title="Officers, directors or managers" help="List each one, with their address and title."
+            rows={s.officers} addLabel="Add another person" onChange={(rows) => set({ officers: rows })} blank={() => blankPerson()} />
+          <div><Label htmlFor="llc-records">Address where the LLC keeps its records</Label><Input id="llc-records" value={s.records_address} maxLength={300} onChange={(e) => set({ records_address: e.target.value })} /></div>
+          <PeopleRows title="People who will work full time on the camp" help="List each principal officer or partner who will give their full-time effort to the camp."
+            rows={s.principals} addLabel="Add another person" onChange={(rows) => set({ principals: rows })} blank={() => blankPerson()} />
+        </div>
+      )}
+
+      <fieldset className="space-y-2">
+        <legend className="text-sm font-semibold">Are you married, or do you have a domestic partner?</legend>
+        {knewPartner && <p className="text-xs rounded-md bg-portal-yellow/15 border border-portal-yellow px-3 py-2">We have this from your earlier answers. Is this still right? Please change it if not.</p>}
+        <RadioGroup value={answeredPartner ? (s.partnered ? "yes" : "no") : ""} onValueChange={(v) => { setAnsweredPartner(true); set({ partnered: v === "yes" }); }} className="space-y-1">
+          <label className="flex items-center gap-2 text-sm"><RadioGroupItem value="yes" /> Yes</label>
+          <label className="flex items-center gap-2 text-sm"><RadioGroupItem value="no" /> No</label>
+        </RadioGroup>
+        {answeredPartner && s.partnered && (
+          <div className="grid gap-3 sm:grid-cols-2 pt-1">
+            <div><Label htmlFor="sp-name">Their name</Label><Input id="sp-name" value={s.spouse_name} maxLength={120} onChange={(e) => set({ spouse_name: e.target.value })} /></div>
+            <div><Label htmlFor="sp-email">Their email</Label><Input id="sp-email" type="email" value={s.spouse_email} maxLength={200} onChange={(e) => set({ spouse_email: e.target.value })} /></div>
+          </div>
+        )}
+      </fieldset>
+
+      {tried && problems.length > 0 && <ul role="alert" className="list-disc pl-5 text-sm text-destructive">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
+      <Button disabled={busy} className="bg-portal-navy text-portal-navy-foreground hover:bg-portal-navy/90"
+        onClick={() => { setTried(true); if (!problems.length) onSave(full); }}>
+        {busy && <Loader2 className="h-4 w-4 animate-spin" />} Save and continue
+      </Button>
+    </section>
+  );
+}
+
+function PeopleRows({ title, help, rows, onChange, blank, addLabel, owner = false, lockFirst = false, me = "", myTitle = "" }: {
+  title: string; help: string; rows: (FaPerson | FaOwner)[]; onChange: (rows: (FaPerson | FaOwner)[]) => void; blank: () => FaPerson | FaOwner;
+  addLabel: string; owner?: boolean; lockFirst?: boolean; me?: string; myTitle?: string;
+}) {
+  const edit = (i: number, patch: Partial<FaOwner>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  return (
+    <fieldset className="space-y-2">
+      <legend className="text-sm font-semibold">{title}</legend>
+      <p className="text-xs text-muted-foreground">{help}</p>
+      {rows.map((r, i) => {
+        const mine = lockFirst && i === 0;
+        return (
+          <div key={i} className="rounded-lg border p-3 grid gap-2 sm:grid-cols-2">
+            <div><Label className="text-xs">Name</Label><Input aria-label={`${title} ${i + 1} name`} value={mine ? me : r.name} readOnly={mine} maxLength={120} onChange={(e) => edit(i, { name: e.target.value })} /></div>
+            <div><Label className="text-xs">Title</Label><Input aria-label={`${title} ${i + 1} title`} value={mine ? myTitle : r.title} readOnly={mine} maxLength={120} onChange={(e) => edit(i, { title: e.target.value })} /></div>
+            <div className="sm:col-span-2"><Label className="text-xs">Address</Label><Input aria-label={`${title} ${i + 1} address`} value={r.address} maxLength={300} onChange={(e) => edit(i, { address: e.target.value })} /></div>
+            {owner && <div><Label className="text-xs">Percent owned</Label><Input aria-label={`${title} ${i + 1} percent`} type="number" min={0} max={100} step="0.01" value={(r as FaOwner).percent || ""} onChange={(e) => edit(i, { percent: Number(e.target.value) })} /></div>}
+            {owner && !mine && <div><Label className="text-xs">Email</Label><Input aria-label={`${title} ${i + 1} email`} type="email" value={(r as FaOwner).email} maxLength={200} onChange={(e) => edit(i, { email: e.target.value })} /></div>}
+            {!mine && rows.length > 1 && <div className="sm:col-span-2"><Button type="button" variant="ghost" size="sm" onClick={() => onChange(rows.filter((_, j) => j !== i))}><Trash2 className="h-3.5 w-3.5" /> Remove</Button></div>}
+          </div>
+        );
+      })}
+      {rows.length < 10 && <Button type="button" variant="outline" size="sm" onClick={() => onChange([...rows, blank()])}><Plus className="h-3.5 w-3.5" /> {addLabel}</Button>}
+    </fieldset>
+  );
+}
+
+function SignItem({ component, view, busy, canSign, viewerReady, onJump, onSign }: {
+  component: FaComponent; view: SigningView; busy: boolean; canSign: boolean; viewerReady: boolean; onJump: () => void; onSign: (typed: string, printed: string) => void;
+}) {
+  const setup = view.setup!;
+  const llc = setup.signing_as === "llc";
+  const [typed, setTyped] = useState("");
+  const [printed, setPrinted] = useState(view.signer.name);
+  const signature = view.signed.find((x) => x.component === component);
+  const mine = view.required.includes(component);
+  const skipped = !llc && (component === "exhibit_c" || component === "exhibit_d");
+  const spouseSigns = component === "exhibit_b" && setup.partnered;
+  const nameOk = typedNameMatches(typed, view.signer.name) && typedNameMatches(printed, view.signer.name);
+  const id = `sig-${component}`;
+
+  return (
+    <li data-testid={`fa-item-${component}`} className={`rounded-xl border-2 p-4 space-y-3 ${signature ? "border-success bg-success/10" : skipped ? "border-border opacity-70" : "border-border bg-card"}`}>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <h3 className="font-bold text-portal-navy">{ITEMS[component].title}</h3>
+        <Button variant="outline" size="sm" disabled={!viewerReady} onClick={onJump}>Jump to this page</Button>
+      </div>
+
+      {skipped ? <p className="text-sm text-muted-foreground">Skipped. You are signing in your own name.</p>
+        : component === "exhibit_b" && !setup.partnered
+          ? <p className="text-sm">You told us you are not married and do not have a domestic partner. By signing here, you state that you are not married and do not have a legal spouse or domestic partner.</p>
+          : <p className="text-sm">{ITEMS[component].text}</p>}
+
+      {spouseSigns && <p className="text-sm rounded-md bg-muted px-3 py-2">{setup.spouse_name} signs this at {setup.spouse_email}. You do not sign this item.</p>}
+      {component === "exhibit_a" && <p className="text-sm rounded-md bg-muted px-3 py-2 whitespace-pre-wrap"><span className="font-semibold">Your Geographic Area: </span>{view.geographic_area}</p>}
+      {component === "signature_page" && mine && <p className="text-sm rounded-md bg-muted px-3 py-2">You are signing as: <span className="font-semibold">{llc ? `${setup.llc_name}, ${view.signer.name}, ${setup.title}` : view.signer.name}</span></p>}
+      {component === "exhibit_c" && mine && (
+        <div className="text-xs rounded-md bg-muted px-3 py-2 space-y-1">
+          <p><span className="font-semibold">LLC:</span> {setup.llc_name}</p>
+          <p><span className="font-semibold">Owners:</span> {setup.owners.map((o) => `${o.name} (${o.title}, ${o.percent}%)`).join("; ")}</p>
+          <p><span className="font-semibold">Officers, directors or managers:</span> {setup.officers.map((o) => `${o.name} (${o.title})`).join("; ")}</p>
+          <p><span className="font-semibold">Records kept at:</span> {setup.records_address}</p>
+          <p><span className="font-semibold">Working full time on the camp:</span> {setup.principals.map((o) => `${o.name} (${o.title})`).join("; ")}</p>
+        </div>
+      )}
+      {component === "exhibit_d" && mine && <p className="text-sm rounded-md bg-muted px-3 py-2">You personally guarantee the agreement for <span className="font-semibold">{setup.llc_name}, a(n) {setup.llc_state} limited liability company</span>.</p>}
+
+      {signature ? (
+        <p className="flex items-center gap-2 text-sm font-semibold text-success"><Check className="h-4 w-4" /> Signed · {signedWhen(signature.signed_at)}</p>
+      ) : mine ? (
+        <div className="space-y-2">
+          <div>
+            <Label htmlFor={id}>Type your full legal name to sign</Label>
+            <Input id={id} className="h-12 text-lg font-serif italic" value={typed} disabled={!canSign} autoComplete="off" onChange={(e) => setTyped(e.target.value)} />
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <div><Label htmlFor={`${id}-print`}>Printed name</Label><Input id={`${id}-print`} value={printed} disabled={!canSign} onChange={(e) => setPrinted(e.target.value)} /></div>
+            <div><Label htmlFor={`${id}-date`}>Date</Label><Input id={`${id}-date`} value={today()} readOnly /></div>
+          </div>
+          {typed && !nameOk && <p className="text-xs text-muted-foreground">Your typed name and printed name should match {view.signer.name}.</p>}
+          <Button disabled={!canSign || !nameOk || busy} className="bg-portal-navy text-portal-navy-foreground hover:bg-portal-navy/90" onClick={() => onSign(typed.trim(), printed.trim())}>
+            {busy && <Loader2 className="h-4 w-4 animate-spin" />} Sign this item
+          </Button>
+        </div>
+      ) : null}
+    </li>
+  );
+}

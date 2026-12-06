@@ -1,0 +1,150 @@
+// Pure rules for signing the franchise agreement. No imports, so the browser, the tests and the
+// server functions all use the same rules.
+
+export type FaComponent = 'signature_page' | 'exhibit_a' | 'exhibit_b' | 'exhibit_c' | 'exhibit_d'
+export const FA_COMPONENT_ORDER: FaComponent[] = ['signature_page', 'exhibit_a', 'exhibit_b', 'exhibit_c', 'exhibit_d']
+
+/** PDF page (1-based) where each item is signed, locked to one agreement version by its fingerprint. */
+export const FA_SIGN_PAGES: Record<string, Record<FaComponent, number>> = {
+  // "2026 Franchise Agreement" (49 pages). The signature page is printed page 40.
+  '0374af33e861410839353e163077e1055039183f30767bc8034014c9f703dd0d': {
+    signature_page: 44, exhibit_a: 45, exhibit_b: 46, exhibit_c: 47, exhibit_d: 49,
+  },
+}
+
+export interface FaPerson { name: string; address: string; title: string }
+export interface FaOwner extends FaPerson { percent: number; email: string }
+export interface FaSetup {
+  signing_as: 'llc' | 'individual'
+  llc_name: string
+  /** Two-letter state where the LLC was formed. Printed on Exhibit D. */
+  llc_state: string
+  /** The prospect's title in the LLC, e.g. "Sole Member". */
+  title: string
+  partnered: boolean
+  spouse_name: string
+  spouse_email: string
+  /** Exhibit C (1): every owner. The first row is the prospect. */
+  owners: FaOwner[]
+  /** Exhibit C (2): officers, directors or managers. */
+  officers: FaPerson[]
+  /** Exhibit C (3). */
+  records_address: string
+  /** Exhibit C (4): people working full time on the camp. */
+  principals: FaPerson[]
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
+const t = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
+const lower = (v: unknown) => t(v).toLowerCase()
+
+/** The items the prospect signs themselves. A spouse or partner signs Exhibit B through their own link. */
+export function franchiseeComponents(setup: Pick<FaSetup, 'signing_as' | 'partnered'>): FaComponent[] {
+  const out: FaComponent[] = ['signature_page', 'exhibit_a']
+  // Not married and no partner: the prospect signs the "not married" line on Exhibit B.
+  if (!setup.partnered) out.push('exhibit_b')
+  if (setup.signing_as === 'llc') out.push('exhibit_c', 'exhibit_d')
+  return out
+}
+
+/** Who else must sign before Neuron Garage countersigns. */
+export function otherSigners(setup: FaSetup): { role: 'spouse' | 'owner'; name: string; email: string }[] {
+  const out: { role: 'spouse' | 'owner'; name: string; email: string }[] = []
+  if (setup.partnered) out.push({ role: 'spouse', name: t(setup.spouse_name), email: lower(setup.spouse_email) })
+  if (setup.signing_as === 'llc') for (const o of setup.owners.slice(1)) out.push({ role: 'owner', name: t(o.name), email: lower(o.email) })
+  return out
+}
+
+const personProblems = (rows: FaPerson[], what: string): string[] =>
+  rows.some((r) => !t(r.name) || !t(r.address) || !t(r.title)) ? [`Fill in the name, address and title for each ${what}.`] : []
+
+/** What is still missing from the setup questions. Empty list means the setup is complete. */
+export function setupProblems(setup: FaSetup, franchiseeEmail: string): string[] {
+  const out: string[] = []
+  const me = lower(franchiseeEmail)
+  if (setup.signing_as !== 'llc' && setup.signing_as !== 'individual') out.push('Choose LLC or your own name.')
+  if (setup.partnered) {
+    if (!t(setup.spouse_name)) out.push("Type your spouse or partner's name.")
+    if (!EMAIL_RE.test(t(setup.spouse_email))) out.push("Type a valid email for your spouse or partner.")
+    else if (lower(setup.spouse_email) === me) out.push("Your spouse or partner's email must be different from your own.")
+  }
+  if (setup.signing_as === 'llc') {
+    if (!t(setup.llc_name)) out.push("Type the LLC's legal name.")
+    if (!/^[A-Z]{2}$/.test(t(setup.llc_state))) out.push('Choose the state where the LLC was formed.')
+    if (!t(setup.title)) out.push('Type your title in the LLC.')
+    if (!setup.owners.length) out.push('List every owner of the LLC.')
+    out.push(...personProblems(setup.owners, 'owner'))
+    if (setup.owners.some((o) => !(Number(o.percent) > 0 && Number(o.percent) <= 100))) out.push('Type the percent each owner owns.')
+    else if (setup.owners.length && Math.abs(setup.owners.reduce((s, o) => s + Number(o.percent), 0) - 100) > 0.01) out.push('The owner percents must add up to 100.')
+    const others = setup.owners.slice(1)
+    if (others.some((o) => !EMAIL_RE.test(t(o.email)))) out.push('Type a valid email for each other owner.')
+    else {
+      const emails = [me, ...others.map((o) => lower(o.email)), ...(setup.partnered ? [lower(setup.spouse_email)] : [])]
+      if (new Set(emails).size !== emails.length) out.push('Each signer needs their own email address.')
+    }
+    if (!setup.officers.length) out.push('List at least one officer, director or manager.')
+    out.push(...personProblems(setup.officers, 'officer, director or manager'))
+    if (!t(setup.records_address)) out.push('Type the address where the LLC keeps its records.')
+    if (!setup.principals.length) out.push('List at least one person who will work full time on the camp.')
+    out.push(...personProblems(setup.principals, 'full-time person'))
+  }
+  return out
+}
+
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+
+/** The typed signature must start with the signer's first name and end with their last name. */
+export function typedNameMatches(typed: string, fullName: string): boolean {
+  const parts = norm(fullName).split(' ').filter(Boolean)
+  const typedNorm = norm(typed)
+  if (parts.length < 2 || !typedNorm) return false
+  const first = parts[0], last = parts[parts.length - 1]
+  return typedNorm.startsWith(first) && typedNorm.endsWith(last) && typedNorm.length >= first.length + last.length
+}
+
+/** Earliest day (YYYY-MM-DD) the FDD wait allows signing. Mirrors enforce_fdd_16_day_rule: later of sent/received + 16. */
+export function fddEarliestSigningDay(sentAt: string | null | undefined, receivedAt: string | null | undefined): string | null {
+  const days = [sentAt, receivedAt].map((v) => (v ? new Date(v) : null)).filter((d): d is Date => !!d && !Number.isNaN(d.getTime()))
+    .map((d) => d.toISOString().slice(0, 10))
+  if (!days.length) return null
+  const base = new Date(`${days.sort()[days.length - 1]}T12:00:00Z`)
+  base.setUTCDate(base.getUTCDate() + 16)
+  return base.toISOString().slice(0, 10)
+}
+export const fddWaitOver = (earliest: string | null, now: Date = new Date()) => !!earliest && now.toISOString().slice(0, 10) >= earliest
+
+const people = (rows: FaPerson[], withPercent = false) =>
+  rows.map((r) => `  - ${t(r.name)} | ${t(r.address)} | ${t(r.title)}${withPercent ? ` | ${Number((r as FaOwner).percent)}%` : ''}`).join('\n')
+
+/** The exact words saved with each signature: what the signer put on that page of the agreement. */
+export function signedText(component: FaComponent, input: {
+  setup: FaSetup; typedName: string; printedName: string; date: string; geographicArea: string
+}): string {
+  const { setup, typedName, printedName, date, geographicArea } = input
+  const llc = setup.signing_as === 'llc'
+  const party = llc ? t(setup.llc_name) : printedName
+  const nameAndTitle = llc ? `${printedName}, ${t(setup.title)}` : printedName
+  switch (component) {
+    case 'signature_page':
+      return ['FRANCHISE AGREEMENT - SIGNATURE PAGE', `Franchisee: ${party}`, `(Signature): ${typedName}`,
+        `(Print Name and Title, if applicable): ${nameAndTitle}`, `Date: ${date}`].join('\n')
+    case 'exhibit_a':
+      return ['EXHIBIT A - GEOGRAPHIC AREA', `Description: ${geographicArea}`, `Franchisee: ${party}`, `By: ${typedName}`,
+        `Name & Title: ${nameAndTitle}`, `Date: ${date}`].join('\n')
+    case 'exhibit_b':
+      return ['EXHIBIT B - SPOUSE OR DOMESTIC PARTNER CONSENT',
+        'By his or her signature below, Franchisee hereby states that he or she is not married and does not have a legal spouse or domestic partner.',
+        `Dated: ${date}`, `Signature: ${typedName}`, `Print Name: ${printedName}`].join('\n')
+    case 'exhibit_c':
+      return ['EXHIBIT C - INFORMATION REGARDING NON-INDIVIDUAL FRANCHISEES', `Franchisee: ${party}`,
+        '(1) Owners (name | address | title | percentage ownership):', people(setup.owners, true),
+        '(2) Officers and directors or managers (name | address | title):', people(setup.officers),
+        `(3) The address where your records are maintained is: ${t(setup.records_address)}`,
+        '(4) Principal officers or partners devoting their full-time efforts to the Franchised Camp (name | address | title):', people(setup.principals),
+        `DATE: ${date}`, `Name and Title of Person Completing Exhibit: ${nameAndTitle}`, `Signature: ${typedName}`].join('\n')
+    case 'exhibit_d':
+      return ["EXHIBIT D - GUARANTY AND ASSUMPTION OF FRANCHISEE'S OBLIGATIONS",
+        `Franchisee: ${t(setup.llc_name)}, a(n) ${t(setup.llc_state)} limited liability company`,
+        'GUARANTOR', `By: ${typedName}`, `Date: ${date}`, `Print Name: ${printedName}`].join('\n')
+  }
+}

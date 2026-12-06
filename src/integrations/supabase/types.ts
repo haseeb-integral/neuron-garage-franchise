@@ -5128,6 +5128,13 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: undefined
       }
+      portal_my_agreement_signing: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          my_status: string
+          packet_status: string
+        }[]
+      }
       portal_my_fdd_version: {
         Args: Record<PropertyKey, never>
         Returns: {

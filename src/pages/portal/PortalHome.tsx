@@ -79,6 +79,16 @@ export default function PortalHome() {
     },
   });
 
+  const signing = useQuery({
+    queryKey: ["portal-agreement-signing-status", portalCandidateId],
+    enabled: !!portalCandidateId,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("portal_my_agreement_signing");
+      if (error) throw error;
+      return data?.[0] ?? null;
+    },
+  });
+
   const stepFiles = useQuery({
     queryKey: ["portal-step-files", portalCandidateId, path.data?.stage],
     enabled: !!portalCandidateId && !!path.data,
@@ -206,6 +216,7 @@ export default function PortalHome() {
                       fddUnlocked={fddAccessAllowed(fddAccess.data)}
                       candidateId={portalCandidateId}
                       agreement={s.num === 2 || s.num === 5 ? agreement.data ?? null : null}
+                      signing={s.num === 5 ? signing.data ?? null : null}
                       files={(stepFiles.data ?? []).filter((f) => f.step_num === s.num)}
                       uploads={(myUploads.data ?? []).filter((u) => u.portal_step === s.num)}
                       onUploaded={() => qc.invalidateQueries({ queryKey: ["portal-my-uploads", portalCandidateId] })}

@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
-function PdfPage({ doc, number, width, root, onError }: { doc: PDFDocumentProxy; number: number; width: number; root: HTMLDivElement | null; onError: () => void }) {
+export function PdfPage({ doc, number, width, root, onError, label = "FDD page" }: { doc: PDFDocumentProxy; number: number; width: number; root: HTMLDivElement | null; onError: () => void; label?: string }) {
   const holder = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [visible, setVisible] = useState(false);
@@ -41,7 +41,7 @@ function PdfPage({ doc, number, width, root, onError }: { doc: PDFDocumentProxy;
   }, [doc, number, width, visible, onError]);
   return <div ref={holder} className="shrink-0 space-y-1" style={{ width }}>
     <div className="relative border bg-background" style={{ aspectRatio: "612 / 792" }}>
-      <canvas ref={canvas} role="img" aria-label={`FDD page ${number}`} className="w-full h-full" />
+      <canvas ref={canvas} role="img" aria-label={`${label} ${number}`} className="w-full h-full" />
       {!rendered && <span className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">Page {number}</span>}
     </div>
     <p className="text-center text-xs text-muted-foreground">Page {number} of {doc.numPages}</p>

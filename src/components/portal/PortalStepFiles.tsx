@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
-import { Download, Upload, Loader2, FileText, CheckCircle2 } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Download, Upload, Loader2, FileText, CheckCircle2, FileSignature } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -43,11 +44,12 @@ async function downloadAgreement() {
 }
 
 export interface PortalAgreement { sent_at: string; earliest_signing_date: string; wait_over: boolean }
+export interface PortalSigning { packet_status: string; my_status: string }
 
 /** Downloads + uploads for one unlocked step on the prospect's path. */
-export function PortalStepFiles({ stepNum, candidateId, files, uploads, onUploaded, fddUnlocked = false, agreement = null }: {
+export function PortalStepFiles({ stepNum, candidateId, files, uploads, onUploaded, fddUnlocked = false, agreement = null, signing = null }: {
   stepNum: number; candidateId: string; files: StepFile[]; uploads: MyUpload[]; onUploaded: () => void; fddUnlocked?: boolean;
-  agreement?: PortalAgreement | null;
+  agreement?: PortalAgreement | null; signing?: PortalSigning | null;
 }) {
   const [agreementBusy, setAgreementBusy] = useState(false);
   const getAgreement = async () => {
@@ -100,10 +102,23 @@ export function PortalStepFiles({ stepNum, candidateId, files, uploads, onUpload
   const shared = files.filter((f) => !f.is_fdd);
 
   // Prospects have nothing to upload, so the "Send us a file" box is hidden (Sam, Nov 2026).
-  if (!fdd && shared.length === 0 && !agreement && !PROSPECT_UPLOADS_ENABLED) return null;
+  if (!fdd && shared.length === 0 && !agreement && !signing && !PROSPECT_UPLOADS_ENABLED) return null;
 
   return (
     <div className="mt-4 border-t pt-4 space-y-3">
+      {signing && (
+        <div className="space-y-1.5" data-testid="portal-agreement-signing">
+          <div className="text-xs font-bold uppercase tracking-wider text-portal-navy">Your Franchise Agreement</div>
+          <Button asChild size="sm" className="bg-portal-red text-portal-red-foreground hover:bg-portal-red/90">
+            <Link to="/portal/agreement"><FileSignature className="h-3.5 w-3.5" /> {signing.my_status === "signed" ? "View your signed items" : "Sign your Franchise Agreement"}</Link>
+          </Button>
+          <p className="text-xs text-muted-foreground">
+            {signing.packet_status === "completed" ? "Everyone has signed."
+              : signing.my_status === "signed" ? "You have signed your items. We are waiting on the other signatures."
+              : "Your agreement is ready for you to sign."}
+          </p>
+        </div>
+      )}
       {(fdd || shared.length > 0 || agreement) && (
         <div className="space-y-1.5">
           <div className="text-xs font-bold uppercase tracking-wider text-portal-navy">Files for you</div>

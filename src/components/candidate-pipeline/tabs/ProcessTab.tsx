@@ -22,6 +22,7 @@ import { LeadSheetSection } from "./LeadSheetSection";
 import { HomeworkUploadButton } from "../HomeworkUploadButton";
 import { FddSentDateField } from "../FddSentDateField";
 import { PortalInviteButton } from "../PortalInviteButton";
+import { FranchiseAgreementCard } from "../FranchiseAgreementCard";
 import { SubmittedReferences } from "../SubmittedReferences";
 import { scheduleProcessCall } from "@/lib/scheduleProcessCall";
 import { PROCESS_STEP_TITLES, EVENT_TYPE_OPTIONS } from "@/lib/candidateProcessSteps";
@@ -574,6 +575,8 @@ export function ProcessTab({ candidate, teamMembers = [], onSaveProfile, onScore
                     scheduling={schedulingSteps.has(step.num)}
                   />
                 )}
+
+                {step.num === 5 && <FranchiseAgreementCard candidateDbId={dbId} />}
 
                 {step.postCall.length > 0 && (
                   <ChecklistBlock

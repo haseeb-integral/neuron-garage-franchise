@@ -1997,6 +1997,348 @@ export type Database = {
         }
         Relationships: []
       }
+      fa_events: {
+        Row: {
+          actor_email: string | null
+          actor_id: string | null
+          at: string
+          candidate_id: string | null
+          event: string
+          id: string
+          ip: string | null
+          meta: NonNullable<Json>
+          packet_id: string | null
+          signer_id: string | null
+          template_id: string | null
+          user_agent: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          actor_email?: string | null
+          actor_id?: string | null
+          at?: string
+          candidate_id?: string | null
+          event: string
+          id?: string
+          ip?: string | null
+          meta?: NonNullable<Json>
+          packet_id?: string | null
+          signer_id?: string | null
+          template_id?: string | null
+          user_agent?: string | null
+        }
+        Update: {
+          actor_email?: string | null
+          actor_id?: string | null
+          at?: string
+          candidate_id?: string | null
+          event?: string
+          id?: string
+          ip?: string | null
+          meta?: NonNullable<Json>
+          packet_id?: string | null
+          signer_id?: string | null
+          template_id?: string | null
+          user_agent?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fa_events_candidate_id_fkey"
+            columns: ["candidate_id"]
+            isOneToOne: false
+            referencedRelation: "candidates"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fa_events_packet_id_fkey"
+            columns: ["packet_id"]
+            isOneToOne: false
+            referencedRelation: "fa_packets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fa_events_signer_id_fkey"
+            columns: ["signer_id"]
+            isOneToOne: false
+            referencedRelation: "fa_signers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fa_events_template_id_fkey"
+            columns: ["template_id"]
+            isOneToOne: false
+            referencedRelation: "fa_templates"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      fa_packets: {
+        Row: {
+          cancel_reason: string | null
+          cancelled_at: string | null
+          cancelled_by_email: string | null
+          candidate_id: string
+          completed_at: string | null
+          countersigned_at: string | null
+          created_at: string
+          entity: NonNullable<Json>
+          exhibit_c: NonNullable<Json>
+          final_pdf_path: string | null
+          final_pdf_sha256: string | null
+          geographic_area: string
+          id: string
+          prepared_by: string | null
+          prepared_by_email: string | null
+          sent_at: string | null
+          sent_by_email: string | null
+          status: string
+          template_id: string
+          template_sha256: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          cancel_reason?: string | null
+          cancelled_at?: string | null
+          cancelled_by_email?: string | null
+          candidate_id: string
+          completed_at?: string | null
+          countersigned_at?: string | null
+          created_at?: string
+          entity?: NonNullable<Json>
+          exhibit_c?: NonNullable<Json>
+          final_pdf_path?: string | null
+          final_pdf_sha256?: string | null
+          geographic_area?: string
+          id?: string
+          prepared_by?: string | null
+          prepared_by_email?: string | null
+          sent_at?: string | null
+          sent_by_email?: string | null
+          status?: string
+          template_id: string
+          template_sha256: string
+          updated_at?: string
+        }
+        Update: {
+          cancel_reason?: string | null
+          cancelled_at?: string | null
+          cancelled_by_email?: string | null
+          candidate_id?: string
+          completed_at?: string | null
+          countersigned_at?: string | null
+          created_at?: string
+          entity?: NonNullable<Json>
+          exhibit_c?: NonNullable<Json>
+          final_pdf_path?: string | null
+          final_pdf_sha256?: string | null
+          geographic_area?: string
+          id?: string
+          prepared_by?: string | null
+          prepared_by_email?: string | null
+          sent_at?: string | null
+          sent_by_email?: string | null
+          status?: string
+          template_id?: string
+          template_sha256?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fa_packets_candidate_id_fkey"
+            columns: ["candidate_id"]
+            isOneToOne: false
+            referencedRelation: "candidates"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fa_packets_template_id_fkey"
+            columns: ["template_id"]
+            isOneToOne: false
+            referencedRelation: "fa_templates"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      fa_signatures: {
+        Row: {
+          component: string
+          document_sha256: string
+          email: string
+          esign_consent_at: string
+          esign_consent_text: string
+          esign_consent_version: string
+          fields: NonNullable<Json>
+          id: string
+          ip: string | null
+          packet_id: string
+          signed_at: string
+          signed_text: string
+          signer_id: string
+          signer_name: string
+          signer_title: string | null
+          user_agent: string | null
+          user_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          component: string
+          document_sha256: string
+          email: string
+          esign_consent_at: string
+          esign_consent_text: string
+          esign_consent_version: string
+          fields?: NonNullable<Json>
+          id?: string
+          ip?: string | null
+          packet_id: string
+          signed_at?: string
+          signed_text: string
+          signer_id: string
+          signer_name: string
+          signer_title?: string | null
+          user_agent?: string | null
+          user_id?: string | null
+        }
+        Update: {
+          component?: string
+          document_sha256?: string
+          email?: string
+          esign_consent_at?: string
+          esign_consent_text?: string
+          esign_consent_version?: string
+          fields?: NonNullable<Json>
+          id?: string
+          ip?: string | null
+          packet_id?: string
+          signed_at?: string
+          signed_text?: string
+          signer_id?: string
+          signer_name?: string
+          signer_title?: string | null
+          user_agent?: string | null
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fa_signatures_packet_id_fkey"
+            columns: ["packet_id"]
+            isOneToOne: false
+            referencedRelation: "fa_packets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fa_signatures_signer_id_fkey"
+            columns: ["signer_id"]
+            isOneToOne: false
+            referencedRelation: "fa_signers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      fa_signers: {
+        Row: {
+          created_at: string
+          email: string
+          first_viewed_at: string | null
+          id: string
+          name: string
+          packet_id: string
+          role: string
+          signed_at: string | null
+          status: string
+          title: string | null
+          token_expires_at: string | null
+          token_hash: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          email: string
+          first_viewed_at?: string | null
+          id?: string
+          name: string
+          packet_id: string
+          role: string
+          signed_at?: string | null
+          status?: string
+          title?: string | null
+          token_expires_at?: string | null
+          token_hash?: string | null
+        }
+        Update: {
+          created_at?: string
+          email?: string
+          first_viewed_at?: string | null
+          id?: string
+          name?: string
+          packet_id?: string
+          role?: string
+          signed_at?: string | null
+          status?: string
+          title?: string | null
+          token_expires_at?: string | null
+          token_hash?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fa_signers_packet_id_fkey"
+            columns: ["packet_id"]
+            isOneToOne: false
+            referencedRelation: "fa_packets"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      fa_templates: {
+        Row: {
+          bucket_path: string
+          created_at: string
+          file_name: string
+          file_sha256: string
+          id: string
+          is_active: boolean
+          page_count: number
+          retired_at: string | null
+          signature_fields: Json | null
+          size_bytes: number | null
+          uploaded_by: string | null
+          uploaded_by_email: string | null
+          version_label: string
+        }
+        ComputedFields: never
+        Insert: {
+          bucket_path: string
+          created_at?: string
+          file_name: string
+          file_sha256: string
+          id?: string
+          is_active?: boolean
+          page_count: number
+          retired_at?: string | null
+          signature_fields?: Json | null
+          size_bytes?: number | null
+          uploaded_by?: string | null
+          uploaded_by_email?: string | null
+          version_label: string
+        }
+        Update: {
+          bucket_path?: string
+          created_at?: string
+          file_name?: string
+          file_sha256?: string
+          id?: string
+          is_active?: boolean
+          page_count?: number
+          retired_at?: string | null
+          signature_fields?: Json | null
+          size_bytes?: number | null
+          uploaded_by?: string | null
+          uploaded_by_email?: string | null
+          version_label?: string
+        }
+        Relationships: []
+      }
       fdd_delivery_events: {
         Row: {
           actor_email: string | null

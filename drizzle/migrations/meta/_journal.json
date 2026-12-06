@@ -253,6 +253,13 @@
       "when": 1794170888434,
       "tag": "0035_google_call_cancel_revision_guard",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796591781166,
+      "tag": "0036_franchise_agreement_esign_foundation",
+      "breakpoints": true
     }
   ]
 }

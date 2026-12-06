@@ -2340,6 +2340,10 @@ export type Database = {
       }
       fa_signers: {
         Row: {
+          copy_sent_at: string | null
+          copy_status: string | null
+          copy_token_expires_at: string | null
+          copy_token_hash: string | null
           created_at: string
           email: string
           first_viewed_at: string | null
@@ -2359,6 +2363,10 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          copy_sent_at?: string | null
+          copy_status?: string | null
+          copy_token_expires_at?: string | null
+          copy_token_hash?: string | null
           created_at?: string
           email: string
           first_viewed_at?: string | null
@@ -2377,6 +2385,10 @@ export type Database = {
           token_hash?: string | null
         }
         Update: {
+          copy_sent_at?: string | null
+          copy_status?: string | null
+          copy_token_expires_at?: string | null
+          copy_token_hash?: string | null
           created_at?: string
           email?: string
           first_viewed_at?: string | null

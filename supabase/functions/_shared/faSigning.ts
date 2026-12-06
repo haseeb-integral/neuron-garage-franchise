@@ -202,3 +202,53 @@ export function linkSignedText(component: 'exhibit_b' | 'exhibit_d', input: {
     `By his or her signature below, the undersigned, an owner of Franchisee (${input.franchisee}), hereby states that he or she is not married and does not have a legal spouse or domestic partner.`,
     `Dated: ${date}`, `Signature: ${typedName}`, `Print Name: ${printedName}`].join('\n')
 }
+
+// ---------------------------------------------------------------------------
+// Countersigning by Neuron Garage. Only the people listed here may countersign, each in their own name.
+// ---------------------------------------------------------------------------
+export const FA_FRANCHISOR = 'NEURON GARAGE FRANCHISE SUPPORT, LLC'
+export const FA_COUNTERSIGN_TITLE = 'Member'
+/** Staff sign-in email -> the name they countersign under. */
+export const FA_COUNTERSIGNERS: Record<string, string> = {
+  'sam.reed@neurongarage.com': 'Sam Reed',
+  'kaylie.reed@neurongarage.com': 'Kaylie Reed',
+  'kaylie@neurongarage.com': 'Kaylie Reed',
+}
+export const countersignerFor = (email: string | null | undefined): string | null => FA_COUNTERSIGNERS[lower(email)] ?? null
+
+export const FA_COUNTERSIGN_VERSION = 'fa-countersign-v1'
+/** What the countersigner agrees to. Saved with their signature. */
+export const FA_COUNTERSIGN_STATEMENT =
+  'I am signing this Franchise Agreement for Neuron Garage Franchise Support, LLC. I have read the agreement and checked every signature on it. ' +
+  'I agree that typing my name is my electronic signature and has the same legal effect as signing on paper. ' +
+  'I understand that today becomes the date of the agreement, and that a signed copy will be emailed to every signer.'
+
+/** The exact words saved with each countersignature. */
+export function countersignedText(component: 'signature_page' | 'exhibit_a', input: { typedName: string; name: string; date: string; geographicArea: string }): string {
+  if (component === 'signature_page') {
+    return ['FRANCHISE AGREEMENT - SIGNATURE PAGE', `Franchisor: ${FA_FRANCHISOR}, a Delaware limited liability company`,
+      `By: ${input.typedName}`, `Title: ${FA_COUNTERSIGN_TITLE}`, `Date: ${input.date}`, `Date of the Agreement (first page): ${input.date}`].join('\n')
+  }
+  return ['EXHIBIT A - GEOGRAPHIC AREA', `Description: ${input.geographicArea}`, `Franchisor: ${FA_FRANCHISOR}`, `By: ${input.typedName}`,
+    `Name & Title: ${input.name}, ${FA_COUNTERSIGN_TITLE}`, `Date: ${input.date}`].join('\n')
+}
+
+/** Rebuild the setup answers from what is saved on the signing. null until the prospect has answered them. */
+export function setupFromPacket(entityRaw: unknown, exhibitCRaw: unknown): FaSetup | null {
+  const entity = (entityRaw ?? {}) as Record<string, unknown>
+  const exC = (exhibitCRaw ?? {}) as Record<string, unknown>
+  if (!entity.setup_done_at) return null
+  return {
+    signing_as: entity.signing_as === 'llc' ? 'llc' : 'individual', llc_name: t(entity.llc_name), llc_state: t(entity.llc_state), title: t(entity.title),
+    partnered: entity.partnered === true, spouse_name: t(entity.spouse_name), spouse_email: t(entity.spouse_email),
+    owners: (exC.owners ?? []) as FaOwner[], officers: (exC.officers ?? []) as FaPerson[],
+    records_address: t(exC.records_address), principals: (exC.principals ?? []) as FaPerson[],
+  }
+}
+
+/** How long a signer's private download link for the signed agreement works. */
+export const FA_COPY_LINK_DAYS = 30
+export const signedFileName = (franchiseeName: string) => {
+  const safe = franchiseeName.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '')
+  return `Neuron-Garage-Franchise-Agreement-Signed${safe ? `-${safe}` : ''}.pdf`
+}

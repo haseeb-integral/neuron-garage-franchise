@@ -16,6 +16,7 @@ import { template as portalCallMoved } from './portal-call-moved.tsx'
 import { template as portalCallReminder } from './portal-call-reminder.tsx'
 import { template as fddDelivery } from './fdd-delivery.tsx'
 import { template as faSignerInvite } from './fa-signer-invite.tsx'
+import { template as faSignedCopy } from './fa-signed-copy.tsx'
 
 export const TEMPLATES: Record<string, TemplateEntry> = {
   'data-health-digest': dataHealthDigest,
@@ -25,4 +26,5 @@ export const TEMPLATES: Record<string, TemplateEntry> = {
   'portal-call-reminder': portalCallReminder,
   'fdd-delivery': fddDelivery,
   'fa-signer-invite': faSignerInvite,
+  'fa-signed-copy': faSignedCopy,
 }

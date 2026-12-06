@@ -7,7 +7,7 @@ import {
   FA_COMPONENT_ORDER, FA_SIGN_PAGES, fddEarliestSigningDay, fddWaitOver, franchiseeComponents, otherSigners,
   setupProblems, signedText, typedNameMatches, type FaSetup,
 } from '../_shared/faSigning.ts'
-import { inviteOtherSigners } from '../_shared/faInvites.ts'
+import { inviteOtherSigners, notifyReadyToCountersign } from '../_shared/faInvites.ts'
 
 const BUCKET = 'franchise-agreements'
 const json = (b: unknown, status = 200) =>
@@ -157,6 +157,7 @@ Deno.serve(async (req) => {
         await log('franchisee_completed', { next_status: next, other_signers: others })
         // Each spouse, partner and extra owner now gets their own private link by email.
         if (others.length) await inviteOtherSigners(admin, packet.id, setup, actor)
+        else await notifyReadyToCountersign(admin, packet)
       }
     }
     return json(await view(admin, candId as string, false))
@@ -237,6 +238,7 @@ async function view(admin: SupabaseClient, candidateId: string, withDocument: bo
   return {
     state: 'open',
     packet_status: packet.status,
+    countersigned_at: packet.status === 'completed' ? packet.countersigned_at : null,
     geographic_area: packet.geographic_area,
     signer: { name: signer.name, email: signer.email },
     setup, setup_locked: signatures.length > 0 || packet.status !== 'sent',

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FunctionsHttpError } from "@supabase/supabase-js";
-import { ArrowLeft, Check, Loader2, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, Download, Loader2, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -26,6 +26,7 @@ const STATE_ABBRS = [...new Set(Object.values(US_STATE_NAME_TO_ABBR))].sort();
 interface SigningView {
   state: "none" | "open";
   packet_status: string;
+  countersigned_at?: string | null;
   geographic_area: string;
   signer: { name: string; email: string };
   setup: FaSetup | null;
@@ -49,6 +50,19 @@ async function call(body: Record<string, unknown>): Promise<SigningView> {
     throw new Error(message);
   }
   return data as SigningView;
+}
+
+/** The fully signed agreement. Each download is logged for the audit trail. */
+async function downloadSigned() {
+  const { data, error } = await supabase.functions.invoke("portal-fa-download", { body: { which: "signed" } });
+  const res = data as { url?: string; file_name?: string } | null;
+  if (error || !res?.url) throw new Error("Your signed agreement could not be opened. Please try again.");
+  const file = await fetch(res.url);
+  if (!file.ok) throw new Error("Your signed agreement could not be opened. Please try again.");
+  const url = URL.createObjectURL(await file.blob());
+  const a = document.createElement("a");
+  a.href = url; a.download = res.file_name ?? "Neuron-Garage-Franchise-Agreement-Signed.pdf"; a.click();
+  URL.revokeObjectURL(url);
 }
 
 // Wording approved by Sam Reed on Dec 6, 2026.
@@ -122,6 +136,22 @@ export default function PortalAgreement() {
           <p className="text-muted-foreground">The Neuron Garage team will tell you when it is ready. Questions? Kaylie Reed, kaylie.reed@neurongarage.com, (970) 239-1054.</p>
         </div>}
 
+        {d?.state === "open" && d.packet_status === "completed" && (
+          <section role="status" className="rounded-xl border-2 border-success bg-success/10 p-5 space-y-2" data-testid="fa-fully-signed">
+            <p className="text-lg font-bold text-success flex items-center gap-2"><Check className="h-5 w-5" /> Your Franchise Agreement is fully signed.</p>
+            <p className="text-sm">Everyone has signed, and Neuron Garage has countersigned{d.countersigned_at ? ` on ${new Date(d.countersigned_at).toLocaleDateString("en-US", { timeZone: "America/Denver", year: "numeric", month: "long", day: "numeric" })}` : ""}. That day is the date of your agreement. Welcome to Neuron Garage!</p>
+            <p className="text-sm">The file has the full agreement with every signature, and a signature record at the end. Please save it for your records.</p>
+            <Button className="bg-portal-navy text-portal-navy-foreground hover:bg-portal-navy/90" disabled={busy} onClick={async () => {
+              setBusy(true);
+              try { await downloadSigned(); toast.success("Your download has started", { description: "Check your Downloads folder." }); }
+              catch (e) { toast.error("That did not work", { description: e instanceof Error ? e.message : "Please try again." }); }
+              finally { setBusy(false); }
+            }}>
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Download the signed agreement
+            </Button>
+          </section>
+        )}
+
         {d?.state === "open" && current === "guide" && (
           <section className="rounded-xl border p-6 space-y-4" data-testid="fa-guide">
             <p className="text-lg font-semibold text-portal-navy">Today you sign 1 agreement. It has up to 5 places to sign. We will walk you through each one.</p>
@@ -144,7 +174,7 @@ export default function PortalAgreement() {
 
         {d?.state === "open" && current === "sign" && d.setup && (
           <>
-            {allSigned && <div role="status" className="rounded-xl border-2 border-success bg-success/10 p-4 text-sm space-y-1" data-testid="fa-all-signed">
+            {allSigned && d.packet_status !== "completed" && <div role="status" className="rounded-xl border-2 border-success bg-success/10 p-4 text-sm space-y-1" data-testid="fa-all-signed">
               <p className="font-bold text-success flex items-center gap-2"><Check className="h-4 w-4" /> You have signed all of your items.</p>
               <p>{d.others.length
                 ? `Next, ${d.others.map((o) => o.name).join(" and ")} will sign through a private emailed link. Then Neuron Garage signs.`

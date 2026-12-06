@@ -15,6 +15,7 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { SpouseForAgreement } from "./SpouseForAgreement";
+import { FaCountersignPanel } from "./FaCountersignPanel";
 import { logActivity } from "@/lib/candidateActivity";
 import {
   FA_SIGNER_ROLE_LABEL, FA_SIGNER_STATUS_LABEL, FA_STATUS_LABEL, canCancel, inviteNote, usesLink, finishedCopyBlocker, formatAgreementDay, isEditable, sendBlockers, shortFingerprint,
@@ -24,8 +25,9 @@ import {
 const BUCKET = "franchise-agreements";
 const when = (iso?: string | null) => (iso ? format(new Date(iso), "MMM d, yyyy h:mm a") : "");
 
-async function callStaff(body: Record<string, unknown>) {
-  const { data, error } = await supabase.functions.invoke("fa-staff", { body });
+const callStaff = (body: Record<string, unknown>) => callFn("fa-staff", body);
+async function callFn(fn: string, body: Record<string, unknown>) {
+  const { data, error } = await supabase.functions.invoke(fn, { body });
   if (error) {
     let message = error.message;
     if (error instanceof FunctionsHttpError) {
@@ -62,7 +64,7 @@ export function FranchiseAgreementCard({ candidateDbId }: { candidateDbId?: stri
       if (err) throw err;
       const open = (packets.data ?? []).find((p) => p.status !== "cancelled") ?? null;
       const signers = open
-        ? (await supabase.from("fa_signers").select("id, role, name, email, status, signed_at, invite_status, invite_sent_at, token_expires_at").eq("packet_id", open.id).order("created_at")).data ?? []
+        ? (await supabase.from("fa_signers").select("id, role, name, email, status, signed_at, invite_status, invite_sent_at, token_expires_at, copy_status, copy_sent_at").eq("packet_id", open.id).order("created_at")).data ?? []
         : [];
       return {
         templates: templates.data ?? [], open, signers,
@@ -225,6 +227,7 @@ export function FranchiseAgreementCard({ candidateDbId }: { candidateDbId?: stri
                   ))}
                 </ul>
               </div>
+              {open && <FaCountersignPanel packet={open} signers={d!.signers} busy={busy} run={run} callFn={callFn} />}
               {canCancel(status) && (
                 <Button size="sm" variant="outline" disabled={!!busy} onClick={() => setCancelOpen(true)}>
                   <XCircle className="h-4 w-4" /> Cancel and start again

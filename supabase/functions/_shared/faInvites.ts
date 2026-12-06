@@ -1,11 +1,12 @@
 // Server-only helpers for the private signing links of spouses, partners and extra owners.
 // Only a hash of each link's secret is stored, so the link cannot be rebuilt from the database.
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
-import { FA_LINK_DAYS, linkSignerDone, otherSigners, type FaSetup, type OtherRole } from './faSigning.ts'
+import { FA_COPY_LINK_DAYS, FA_COUNTERSIGNERS, FA_LINK_DAYS, linkSignerDone, otherSigners, type FaSetup, type OtherRole } from './faSigning.ts'
 
 export const APP_URL = 'https://neuron-garage-franchise.lovable.app'
 /** The secret rides in the part after "#", which browsers never send to a server or put in page-visit logs. */
 export const signingLinkUrl = (token: string) => `${APP_URL}/sign-agreement#${token}`
+export const signedCopyUrl = (token: string) => `${APP_URL}/signed-agreement#${token}`
 
 export async function sha256Hex(text: string): Promise<string> {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
@@ -79,14 +80,58 @@ export async function advanceIfAllSigned(admin: SupabaseClient, packetId: string
   if (error) throw new Error(`packet advance failed: ${error.code}`)
   if (!moved) return false
   await admin.from('fa_events').insert({ event: 'all_signers_completed', packet_id: moved.id, candidate_id: moved.candidate_id, template_id: moved.template_id, ...actor, meta: { signers: signers.length } })
-  if (moved.prepared_by) {
-    const { data: cand } = await admin.from('candidates').select('first_name, last_name').eq('id', moved.candidate_id).maybeSingle()
-    await admin.from('notifications').insert({
-      user_id: moved.prepared_by, kind: 'fa_ready_to_countersign',
-      title: `Franchise agreement ready to countersign`,
-      message: `${cand?.first_name ?? ''} ${cand?.last_name ?? ''}`.trim() + ': everyone has signed. Neuron Garage can now countersign.',
-      link: `/candidate-pipeline?candidate=${moved.candidate_id}`,
-    })
-  }
+  await notifyReadyToCountersign(admin, moved)
   return true
+}
+
+/** Tell the person who prepared the agreement, and everyone allowed to countersign, that it is their turn. */
+export async function notifyReadyToCountersign(admin: SupabaseClient, packet: { candidate_id: string; prepared_by?: string | null }) {
+  const { data: people } = await admin.from('profiles').select('id, email').in('email', Object.keys(FA_COUNTERSIGNERS))
+  const ids = [...new Set([packet.prepared_by, ...(people ?? []).map((p) => p.id as string)].filter((v): v is string => !!v))]
+  if (!ids.length) return
+  const { data: cand } = await admin.from('candidates').select('first_name, last_name').eq('id', packet.candidate_id).maybeSingle()
+  const { error } = await admin.from('notifications').insert(ids.map((user_id) => ({
+    user_id, kind: 'fa_ready_to_countersign',
+    title: 'Franchise agreement ready to countersign',
+    message: `${cand?.first_name ?? ''} ${cand?.last_name ?? ''}`.trim() + ': everyone has signed. Sam or Kaylie can now countersign.',
+    link: `/candidate-pipeline?candidate=${packet.candidate_id}`,
+  })))
+  if (error) console.error('countersign notice failed', error.code)
+}
+
+export interface CopyResult { signer_id: string; name: string; email: string; role: string; email_status: 'sent' | 'blocked' | 'failed' }
+
+/**
+ * Email every signer (not Neuron Garage) their own private link to download the fully signed agreement.
+ * Each call makes fresh links; earlier links stop working.
+ */
+export async function sendSignedCopies(admin: SupabaseClient, packetId: string, actor: Actor, why: 'first' | 'resend'): Promise<CopyResult[]> {
+  const { data: packet } = await admin.from('fa_packets').select('id, candidate_id, template_id, status, final_pdf_sha256').eq('id', packetId).maybeSingle()
+  if (!packet || packet.status !== 'completed') return []
+  const { data: signers } = await admin.from('fa_signers').select('id, role, name, email').eq('packet_id', packetId).neq('role', 'franchisor').order('created_at')
+  const out: CopyResult[] = []
+  for (const signer of signers ?? []) {
+    const token = newToken()
+    const hash = await sha256Hex(token)
+    const expires = new Date(Date.now() + FA_COPY_LINK_DAYS * 86400_000).toISOString()
+    const { error } = await admin.from('fa_signers').update({ copy_token_hash: hash, copy_token_expires_at: expires }).eq('id', signer.id)
+    if (error) throw new Error(`copy link save failed: ${error.code}`)
+    let status: CopyResult['email_status'] = 'failed'
+    let reason: string | null = null
+    const { data, error: sendError } = await admin.functions.invoke('send-transactional-email', {
+      body: { templateName: 'fa-signed-copy', recipientEmail: signer.email, idempotencyKey: `fa-copy-${signer.id}-${hash.slice(0, 16)}`, faCopy: { signerId: signer.id, token } },
+    })
+    if (sendError) reason = 'send_failed'
+    else if (data?.success) status = 'sent'
+    else { status = data?.reason === 'email_suppressed' ? 'blocked' : 'failed'; reason = data?.reason ?? 'send_failed' }
+    await admin.from('fa_signers').update({ copy_sent_at: new Date().toISOString(), copy_status: status }).eq('id', signer.id)
+    const { error: logError } = await admin.from('fa_events').insert({
+      event: why === 'first' ? 'signed_copy_sent' : 'signed_copy_resent', packet_id: packet.id, candidate_id: packet.candidate_id,
+      template_id: packet.template_id, signer_id: signer.id, ...actor,
+      meta: { role: signer.role, recipient_email: signer.email, email_status: status, reason, expires_at: expires, link_fingerprint: hash.slice(0, 16), final_pdf_sha256: packet.final_pdf_sha256 },
+    })
+    if (logError) throw new Error(`audit event failed: ${logError.code}`)
+    out.push({ signer_id: signer.id, name: signer.name, email: signer.email, role: signer.role, email_status: status })
+  }
+  return out
 }

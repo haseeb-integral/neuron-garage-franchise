@@ -110,7 +110,7 @@ export function PortalStepFiles({ stepNum, candidateId, files, uploads, onUpload
         <div className="space-y-1.5" data-testid="portal-agreement-signing">
           <div className="text-xs font-bold uppercase tracking-wider text-portal-navy">Your Franchise Agreement</div>
           <Button asChild size="sm" className="bg-portal-red text-portal-red-foreground hover:bg-portal-red/90">
-            <Link to="/portal/agreement"><FileSignature className="h-3.5 w-3.5" /> {signing.my_status === "signed" ? "View your signed items" : "Sign your Franchise Agreement"}</Link>
+            <Link to="/portal/agreement"><FileSignature className="h-3.5 w-3.5" /> {signing.packet_status === "completed" ? "Download your signed agreement" : signing.my_status === "signed" ? "View your signed items" : "Sign your Franchise Agreement"}</Link>
           </Button>
           <p className="text-xs text-muted-foreground">
             {signing.packet_status === "completed" ? "Everyone has signed."

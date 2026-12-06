@@ -64,12 +64,14 @@ Deno.serve(async (req) => {
   let noticeDispatch: unknown
   let fddRequest: unknown
   let faInvite: unknown
+  let faCopy: unknown
   let templateData: Record<string, any> = {}
   try {
     const body = await req.json()
     noticeDispatch = body.noticeDispatch
     fddRequest = body.fddRequest
     faInvite = body.faInvite
+    faCopy = body.faCopy
     templateName = body.templateName || body.template_name
     recipientEmail = body.recipientEmail || body.recipient_email
     messageId = crypto.randomUUID()
@@ -205,6 +207,35 @@ Deno.serve(async (req) => {
       itemText: signer.role === 'spouse' ? 'the Spouse or Partner Consent (Exhibit B)' : 'the Personal Guaranty (Exhibit D)',
       url: `https://neuron-garage-franchise.lovable.app/sign-agreement#${invite.data.token}`,
       expiresOn: new Date(signer.token_expires_at).toLocaleDateString('en-US', { timeZone: 'America/Denver', year: 'numeric', month: 'long', day: 'numeric' }),
+    }
+  }
+
+  // Signed agreement copies: same rule as signing links. Only the server that just made the download link
+  // knows its secret, and the recipient and wording come from the saved signer record.
+  if (templateName === 'fa-signed-copy') {
+    const deny = (status: number, error: string) => new Response(JSON.stringify({ error }), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+    const input = z.object({ signerId: z.string().uuid(), token: z.string().regex(/^[0-9a-f]{64}$/) }).strict().safeParse(faCopy)
+    if (!input.success) return deny(403, 'Server notice only')
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input.data.token))
+    const hash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
+    const { data: signer } = await supabase.from('fa_signers').select('id, packet_id, role, name, email, copy_token_expires_at')
+      .eq('id', input.data.signerId).eq('copy_token_hash', hash).maybeSingle()
+    if (!signer || signer.role === 'franchisor' || !signer.copy_token_expires_at || new Date(signer.copy_token_expires_at) <= new Date()) return deny(403, 'Invalid download link')
+    const { data: packet } = await supabase.from('fa_packets').select('status, entity, countersigned_at').eq('id', signer.packet_id).maybeSingle()
+    if (!packet || packet.status !== 'completed' || !packet.countersigned_at) return deny(409, 'This agreement is not fully signed')
+    const { data: people } = await supabase.from('fa_signers').select('role, name').eq('packet_id', signer.packet_id)
+    const franchisee = people?.find((x) => x.role === 'franchisee')?.name ?? ''
+    const entity = (packet.entity ?? {}) as Record<string, unknown>
+    const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { timeZone: 'America/Denver', year: 'numeric', month: 'long', day: 'numeric' })
+    effectiveRecipient = signer.email
+    idempotencyKey = `fa-copy-${signer.id}-${hash.slice(0, 16)}`
+    templateData = {
+      signerName: signer.name,
+      franchiseeName: entity.signing_as === 'llc' && typeof entity.llc_name === 'string' && entity.llc_name ? `${franchisee} (${entity.llc_name})` : franchisee,
+      agreementDate: day(packet.countersigned_at),
+      url: `https://neuron-garage-franchise.lovable.app/signed-agreement#${input.data.token}`,
+      expiresOn: day(signer.copy_token_expires_at),
+      inPortal: signer.role === 'franchisee',
     }
   }
 

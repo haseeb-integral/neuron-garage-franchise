@@ -132,3 +132,11 @@ export function inviteNote(s: { invite_status?: string | null; invite_sent_at?: 
   if (!s.token_expires_at || new Date(s.token_expires_at).getTime() <= now.getTime()) return "Link expired. Send a new link.";
   return `Link emailed ${new Date(s.invite_sent_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
 }
+
+/** One short line for staff about a signer's emailed copy of the fully signed agreement. */
+export function copyNote(s: { copy_status?: string | null; copy_sent_at?: string | null }): string {
+  if (!s.copy_sent_at) return "signed copy not emailed yet. Use \u201cEmail the signed copy again\u201d.";
+  if (s.copy_status === "blocked") return "email blocked (they unsubscribed). Download the signed copy and send it another way.";
+  if (s.copy_status !== "sent") return "email could not be sent. Try \u201cEmail the signed copy again\u201d.";
+  return `signed copy emailed ${new Date(s.copy_sent_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
+}

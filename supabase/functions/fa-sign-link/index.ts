@@ -3,7 +3,7 @@
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors'
 import { z } from 'npm:zod@3'
-import { FA_SIGN_PAGES, linkExpired, linkSignedText, linkSignerComponents, typedNameMatches, type OtherRole } from '../_shared/faSigning.ts'
+import { FA_SIGN_PAGES, linkExpired, linkSignedText, linkSignerComponents, signedFileName, typedNameMatches, type OtherRole } from '../_shared/faSigning.ts'
 import { addSigner, advanceIfAllSigned, sha256Hex, type Actor } from '../_shared/faInvites.ts'
 
 const BUCKET = 'franchise-agreements'
@@ -14,6 +14,7 @@ const Token = z.string().regex(/^[0-9a-f]{64}$/)
 const str = (max: number) => z.string().trim().max(max)
 const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('status'), token: Token }).strict(),
+  z.object({ action: z.literal('signed_copy'), token: Token, download: z.boolean().optional() }).strict(),
   z.object({ action: z.literal('answer_partner'), token: Token, partnered: z.boolean(), spouse_name: str(120).optional(), spouse_email: str(200).optional() }).strict(),
   z.object({ action: z.literal('consent'), token: Token, consent_text: z.string().min(50).max(5000), consent_version: z.string().min(1).max(20) }).strict(),
   z.object({ action: z.literal('sign'), token: Token, component: z.enum(['exhibit_b', 'exhibit_d']), typed_name: str(160).min(2), printed_name: str(160).min(2) }).strict(),
@@ -32,6 +33,30 @@ Deno.serve(async (req) => {
     if (!parsed.success) return json({ state: 'invalid' })
     const body = parsed.data
     const admin = createClient(URL_, SERVICE)
+
+    // The fully signed agreement: a separate private link, sent to every signer after Neuron Garage countersigns.
+    if (body.action === 'signed_copy') {
+      const hash = await sha256Hex(body.token)
+      const { data: who } = await admin.from('fa_signers').select('id, packet_id, role, name, email, copy_token_expires_at').eq('copy_token_hash', hash).maybeSingle()
+      if (!who || who.role === 'franchisor') return json({ state: 'invalid' })
+      if (linkExpired(who.copy_token_expires_at)) return json({ state: 'expired', signer: { name: who.name } })
+      const { data: p } = await admin.from('fa_packets').select('id, candidate_id, template_id, status, countersigned_at, final_pdf_path, final_pdf_sha256').eq('id', who.packet_id).maybeSingle()
+      if (!p || p.status !== 'completed' || !p.final_pdf_path) return json({ state: 'invalid' })
+      const { data: f } = await admin.from('fa_signers').select('name').eq('packet_id', p.id).eq('role', 'franchisee').maybeSingle()
+      const fileName = signedFileName(f?.name ?? '')
+      if (!body.download) return json({ state: 'ready', signer: { name: who.name }, agreement_date: p.countersigned_at, file_name: fileName, expires_at: who.copy_token_expires_at })
+      const { error: logErr } = await admin.from('fa_events').insert({
+        event: 'signed_copy_downloaded', packet_id: p.id, candidate_id: p.candidate_id, template_id: p.template_id, signer_id: who.id,
+        actor_id: null, actor_email: who.email,
+        ip: (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || req.headers.get('cf-connecting-ip') || null,
+        user_agent: req.headers.get('user-agent')?.slice(0, 500) ?? null,
+        meta: { method: 'link', final_pdf_sha256: p.final_pdf_sha256, file_name: fileName },
+      })
+      if (logErr) throw new Error(`audit event failed: ${logErr.code}`)
+      const { data: signed, error: uErr } = await admin.storage.from(BUCKET).createSignedUrl(p.final_pdf_path, 120, { download: fileName })
+      if (uErr || !signed) throw new Error('signed copy link failed')
+      return json({ state: 'ready', url: signed.signedUrl, file_name: fileName })
+    }
 
     const ctx = await load(admin, body.token)
     if (!ctx) return json({ state: 'invalid' })

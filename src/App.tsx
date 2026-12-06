@@ -109,6 +109,7 @@ const PortalForm = lazyWithPreload(() => import("./pages/portal/PortalForm"));
 const PortalSignIn = lazyWithPreload(() => import("./pages/portal/PortalSignIn"));
 const PortalAgreement = lazyWithPreload(() => import("./pages/portal/PortalAgreement"));
 const SignAgreementLink = lazyWithPreload(() => import("./pages/SignAgreementLink"));
+const SignedAgreementCopy = lazyWithPreload(() => import("./pages/SignedAgreementCopy"));
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 30000, refetchOnWindowFocus: false } } });
 
@@ -130,6 +131,7 @@ const App = () => (
               <Route path="/portal/form/:formKey" element={<PortalForm />} />
               <Route path="/portal/agreement" element={<PortalAgreement />} />
               <Route path="/sign-agreement" element={<SignAgreementLink />} />
+              <Route path="/signed-agreement" element={<SignedAgreementCopy />} />
               <Route element={<ProtectedRoute><AppLayout /></ProtectedRoute>}>
                 <Route path="/" element={<Index />} />
                 <Route path="/city-scoring" element={<CityScoring />} />

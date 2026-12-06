@@ -6,6 +6,7 @@ import { CandidateAvatar } from "@/components/ui/CandidateAvatar";
 import { QualificationSection } from "../QualificationSection";
 import { RedFlagsSummary } from "../RedFlagsSummary";
 import { TagSelect } from "../TagSelect";
+import { SpouseForAgreement } from "../SpouseForAgreement";
 
 
 import { QualificationScores } from "@/data/pipelineData";
@@ -126,6 +127,7 @@ export function OverviewTab({ candidate, onScoresReplace }: Props) {
         ) : (
           <div className="text-sm" style={{ color: "#8893a7" }}>No partner involved</div>
         )}
+        <div className="mt-3"><SpouseForAgreement candidateDbId={(candidate as any).dbId} /></div>
       </CardShell>
 
       <RedFlagsSummary candidateDbId={(candidate as any).dbId} />

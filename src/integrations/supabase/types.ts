@@ -1295,6 +1295,8 @@ export type Database = {
           source_name: string | null
           source_notes: string | null
           source_type: string | null
+          spouse_email: string | null
+          spouse_name: string | null
           state: string
           status: string
           updated_at: string
@@ -1332,6 +1334,8 @@ export type Database = {
           source_name?: string | null
           source_notes?: string | null
           source_type?: string | null
+          spouse_email?: string | null
+          spouse_name?: string | null
           state?: string
           status?: string
           updated_at?: string
@@ -1368,6 +1372,8 @@ export type Database = {
           source_name?: string | null
           source_notes?: string | null
           source_type?: string | null
+          spouse_email?: string | null
+          spouse_name?: string | null
           state?: string
           status?: string
           updated_at?: string

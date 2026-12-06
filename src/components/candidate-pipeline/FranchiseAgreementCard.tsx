@@ -14,6 +14,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { SpouseForAgreement } from "./SpouseForAgreement";
 import { logActivity } from "@/lib/candidateActivity";
 import {
   FA_SIGNER_ROLE_LABEL, FA_SIGNER_STATUS_LABEL, FA_STATUS_LABEL, canCancel, isEditable, sendBlockers, shortFingerprint,
@@ -162,6 +163,8 @@ export function FranchiseAgreementCard({ candidateDbId }: { candidateDbId?: stri
               placeholder="Describe the franchisee's geographic area, exactly as it should appear on Exhibit A."
             />
           </div>
+
+          <SpouseForAgreement candidateDbId={candidateDbId} editable />
 
           {editable ? (
             <>

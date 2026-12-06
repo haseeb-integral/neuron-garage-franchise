@@ -1,5 +1,5 @@
 import type { Answers, FormField, FormSection, PortalFormDef } from "./types";
-import { RFC_FORM } from "./rfc";
+import { RFC_FORM, RFC_V3_FORM } from "./rfc";
 import { BGCF_FORM } from "./bgcf";
 import { ITEM23_FORM } from "./item23";
 import { FACILITY_FORM } from "./facility";
@@ -10,7 +10,7 @@ export const PORTAL_FORMS: PortalFormDef[] = [RFC_FORM, BGCF_FORM, ITEM23_FORM, 
 export const getPortalForm = (key: string) => PORTAL_FORMS.find((f) => f.key === key);
 /** Old signed RFCs retain the questions they actually answered. */
 export const submissionForm = (form: PortalFormDef, version: string | null | undefined) =>
-  form.key === "rfc" && version !== "3" ? RFC_LEGACY_FORM : form;
+  form.key !== "rfc" || version === form.version ? form : version === "3" ? RFC_V3_FORM : RFC_LEGACY_FORM;
 export const formForItem = (step: number, itemKey: string) =>
   PORTAL_FORMS.find((f) => f.stepNum === step && f.itemKey === itemKey);
 
@@ -19,13 +19,23 @@ const filled = (v: unknown) =>
 
 const isRequired = (f: FormField, a: Answers) => (f.requiredWhen ? f.requiredWhen(a) : !f.optional);
 
+export const isShown = (f: FormField, a: Answers) => !f.showWhen || f.showWhen(a);
+export const isEmail = (v: unknown) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(v ?? "").trim());
+const sameText = (x: unknown, y: unknown) => String(x ?? "").trim().toLowerCase() === String(y ?? "").trim().toLowerCase();
+
 export interface Missing { sectionIndex: number; label: string }
 
 /** Every required box that is still empty, in form order. */
 export function missingRequired(form: PortalFormDef, a: Answers): Missing[] {
   const out: Missing[] = [];
   form.sections.forEach((s, si) => {
-    for (const f of s.fields ?? []) if (isRequired(f, a) && !filled(a[f.key])) out.push({ sectionIndex: si, label: f.label });
+    for (const f of s.fields ?? []) {
+      if (!isShown(f, a)) continue;
+      const v = a[f.key];
+      if (!filled(v)) { if (isRequired(f, a)) out.push({ sectionIndex: si, label: f.label }); continue; }
+      if (f.type === "email" && !isEmail(v)) out.push({ sectionIndex: si, label: `${f.label} (enter a valid email address)` });
+      else if (f.differsFrom && sameText(v, a[f.differsFrom])) out.push({ sectionIndex: si, label: `${f.label} (must be different from your own email)` });
+    }
     if (s.repeater) {
       const items = (a[s.repeater.key] as Answers[] | undefined) ?? [];
       for (let i = 0; i < s.repeater.requiredCount; i++) {
@@ -41,7 +51,7 @@ export function missingRequired(form: PortalFormDef, a: Answers): Missing[] {
 export function requiredCount(form: PortalFormDef, a: Answers): number {
   let n = 0;
   for (const s of form.sections) {
-    for (const f of s.fields ?? []) if (isRequired(f, a)) n++;
+    for (const f of s.fields ?? []) if (isShown(f, a) && isRequired(f, a)) n++;
     if (s.repeater) n += s.repeater.requiredCount * s.repeater.fields.filter((f) => !f.optional).length;
   }
   return n;
@@ -51,7 +61,7 @@ export function requiredCount(form: PortalFormDef, a: Answers): number {
 export function formProgress(form: PortalFormDef, a: Answers): number {
   const total = requiredCount(form, a);
   if (!total) return 100;
-  return Math.round(((total - missingRequired(form, a).length) / total) * 100);
+  return Math.max(0, Math.round(((total - missingRequired(form, a).length) / total) * 100));
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "");

@@ -1,0 +1,2 @@
+ALTER TABLE public.candidates ADD COLUMN IF NOT EXISTS spouse_name text, ADD COLUMN IF NOT EXISTS spouse_email text;
+COMMENT ON COLUMN public.candidates.spouse_email IS 'Staff-entered spouse or domestic partner email for franchise agreement Exhibit B. Separate from partner_email (business partner), which the partner toggle clears.';

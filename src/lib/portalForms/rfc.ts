@@ -1,9 +1,12 @@
-import type { PortalFormDef } from "./types";
+import type { Answers, PortalFormDef } from "./types";
+
+/** True when the prospect said they are married or in a domestic partnership. */
+export const hasSpouse = (a: Answers) => a.marital === "Married" || a.marital === "Domestic partnership";
 
 /** Request for Consideration — text word for word from the PDF (email line adapted for the web). */
 export const RFC_FORM: PortalFormDef = {
   key: "rfc",
-  version: "3",
+  version: "4",
   title: "Request for Consideration",
   stepNum: 1,
   itemKey: "rfc",
@@ -37,8 +40,13 @@ export const RFC_FORM: PortalFormDef = {
       title: "Spouse or Partner",
       fields: [
         { key: "marital", label: "Are you married or in a domestic partnership?", type: "radio", options: ["Married", "Domestic partnership", "Neither"] },
-        { key: "partner_name", label: "Spouse/Partner Name (if applicable)", type: "text", width: "half", optional: true },
+        { key: "partner_name", label: "Spouse/Partner Name (if applicable)", type: "text", width: "half", optional: true, requiredWhen: hasSpouse },
         { key: "partner_occupation", label: "Spouse/Partner Occupation", type: "text", width: "half", optional: true },
+        {
+          key: "partner_email", label: "Spouse/Partner Email", type: "email", width: "half", optional: true,
+          showWhen: hasSpouse, requiredWhen: hasSpouse, differsFrom: "email",
+          help: "If you move forward, your spouse or partner signs one page of the franchise agreement through their own private link.",
+        },
         { key: "partner_involved", label: "Will your spouse/partner be involved in the business?", type: "radio", options: ["Yes", "No", "Not applicable"] },
       ],
     },
@@ -121,4 +129,15 @@ export const RFC_FORM: PortalFormDef = {
       "By signing, I confirm that what I shared is true and complete to the best of my knowledge. This form is not a contract or an offer to sell a franchise, and it does not commit me or Neuron Garage to anything. A franchise can only be offered through a Franchise Disclosure Document. Before any franchise is awarded, Neuron Garage Franchise Support, LLC will run credit and criminal background checks, and I'll be asked for the details and permission needed to run them.",
     note: "When completing this form electronically, typing your full name counts as your signature.",
   },
+};
+
+/** Version 3 as it was signed: no spouse/partner email question, and the partner name was optional. */
+export const RFC_V3_FORM: PortalFormDef = {
+  ...RFC_FORM,
+  version: "3",
+  sections: RFC_FORM.sections.map((s) => s.id !== "partner" ? s : {
+    ...s,
+    fields: s.fields!.filter((f) => f.key !== "partner_email")
+      .map((f) => f.key === "partner_name" ? { key: f.key, label: f.label, type: f.type, width: f.width, optional: true } : f),
+  }),
 };

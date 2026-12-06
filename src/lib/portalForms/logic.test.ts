@@ -30,7 +30,7 @@ describe("portal form rules", () => {
     const old = submissionForm(RFC_FORM, "2");
     expect(old.sections.flatMap((s) => s.fields ?? []).some((f) => f.key === "camp_county")).toBe(true);
     expect(old.sections.find((s) => s.id === "references")?.repeater?.requiredCount).toBe(3);
-    expect(submissionForm(RFC_FORM, "3")).toBe(RFC_FORM);
+    expect(submissionForm(RFC_FORM, RFC_FORM.version)).toBe(RFC_FORM);
   });
   it("an empty form is 0% done", () => {
     expect(formProgress(RFC_FORM, {})).toBe(0);
@@ -40,5 +40,18 @@ describe("portal form rules", () => {
     expect(signatureMatches("Samuel J. Reed", "Samuel", "Reed")).toBe(true);
     expect(signatureMatches("Sam", "Sam", "Reed")).toBe(false);
     expect(signatureMatches("John Smith", "Sam", "Reed")).toBe(false);
+  });
+  it("a married or partnered prospect must give the spouse/partner name and a different, valid email", () => {
+    const labels = (a: Record<string, unknown>) => missingRequired(RFC_FORM, a).map((m) => m.label).filter((l) => l.startsWith("Spouse/Partner"));
+    expect(labels({ marital: "Neither" })).toEqual([]);
+    expect(labels({ marital: "Married" })).toEqual(["Spouse/Partner Name (if applicable)", "Spouse/Partner Email"]);
+    expect(labels({ marital: "Domestic partnership", partner_name: "Pat Doe", partner_email: "pat" })).toEqual(["Spouse/Partner Email (enter a valid email address)"]);
+    expect(labels({ marital: "Married", email: "Me@x.com", partner_name: "Pat Doe", partner_email: "me@x.com" })).toEqual(["Spouse/Partner Email (must be different from your own email)"]);
+    expect(labels({ marital: "Married", email: "me@x.com", partner_name: "Pat Doe", partner_email: "pat@x.com" })).toEqual([]);
+  });
+  it("version 3 submissions keep the questions they answered, with no spouse email row", () => {
+    const v3 = submissionForm(RFC_FORM, "3");
+    expect(v3.sections.flatMap((s) => s.fields ?? []).some((f) => f.key === "partner_email")).toBe(false);
+    expect(missingRequired(v3, { marital: "Married" }).some((m) => m.label.startsWith("Spouse/Partner"))).toBe(false);
   });
 });

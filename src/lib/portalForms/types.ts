@@ -14,6 +14,8 @@ export interface FormField {
   hideWhenKnown?: boolean;
   /** Show a dependent field only when this returns true for its answers. */
   showWhen?: (a: Answers) => boolean;
+  /** Answer key this value must not match (for example, a partner email must not be the prospect's own). */
+  differsFrom?: string;
   help?: string;
 }
 

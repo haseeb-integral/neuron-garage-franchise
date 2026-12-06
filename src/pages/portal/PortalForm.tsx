@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
-import { getPortalForm, missingRequired, formProgress, signatureMatches, submissionForm } from "@/lib/portalForms/logic";
+import { getPortalForm, isShown, missingRequired, formProgress, signatureMatches, submissionForm } from "@/lib/portalForms/logic";
 import { applyZipPlace, lookupZip } from "@/lib/portalForms/zipLookup";
 import { formatFddIssuance } from "@/lib/portalForms/item23";
 import { buildPrefill, hiddenKnownKeys, type KnownProfile } from "@/lib/portalForms/prefill";
@@ -313,6 +313,7 @@ function FieldInput({ f, value, onChange, idPrefix }: { f: FormField; value: unk
       {f.type === "textarea"
         ? <Textarea id={id} rows={4} value={(value as string) ?? ""} onChange={(e) => onChange(e.target.value)} />
         : <Input id={id} type={f.type} className="h-11" value={(value as string) ?? ""} onChange={(e) => onChange(e.target.value)} />}
+      {f.help && <p className="mt-1.5 text-xs text-muted-foreground">{f.help}</p>}
     </div>
   );
 }
@@ -355,9 +356,9 @@ function SectionView({ form, index, answers, onChange, hidden }: { form: PortalF
           {answers.email ? <span className="text-muted-foreground"> · {String(answers.email)}</span> : null}
         </div>
       )}
-      {s.fields && s.fields.some((f) => !hidden.has(f.key)) && (
+      {s.fields && s.fields.some((f) => !hidden.has(f.key) && isShown(f, answers)) && (
         <div className="grid grid-cols-1 md:grid-cols-6 gap-4">
-          {s.fields.filter((f) => !hidden.has(f.key)).map((f) => (
+          {s.fields.filter((f) => !hidden.has(f.key) && isShown(f, answers)).map((f) => (
             <FieldInput key={f.key} f={f} idPrefix={s.id} value={answers[f.key]} onChange={(v) => changeField(f, v)} />
           ))}
         </div>
@@ -488,7 +489,7 @@ function SignedCopyButton({ formId, form }: { formId: string; form: PortalFormDe
 
 function buildRows(form: PortalFormDef, a: Answers) {
   return form.sections.map((s) => {
-    const rows = (s.fields ?? []).map((f) => ({ label: f.label, value: answerText(a[f.key]) }));
+    const rows = (s.fields ?? []).filter((f) => isShown(f, a)).map((f) => ({ label: f.label, value: answerText(a[f.key]) }));
     if (s.repeater) {
       ((a[s.repeater.key] as Answers[] | undefined) ?? []).forEach((it, j) => {
         s.repeater!.fields.filter((f) => !f.showWhen || f.showWhen(it ?? {})).forEach((f) => rows.push({ label: `${s.repeater!.itemLabel} ${j + 1} - ${f.label}`, value: answerText(it?.[f.key]) }));
@@ -580,7 +581,7 @@ function ReviewAndSign({ form, answers, locked, submittedAt, formId, pct, onEdit
             {!locked && <Button variant="ghost" size="sm" onClick={() => onEdit(i)}><Pencil className="h-3.5 w-3.5" /> Edit</Button>}
           </div>
           <dl className="grid gap-2 text-sm">
-            {(s.fields ?? []).map((f) => (
+            {(s.fields ?? []).filter((f) => isShown(f, answers)).map((f) => (
               <div key={f.key} className="grid md:grid-cols-[1fr_1.4fr] gap-1">
                 <dt className="text-muted-foreground">{f.label}</dt><dd className="whitespace-pre-wrap">{answerText(answers[f.key])}</dd>
               </div>

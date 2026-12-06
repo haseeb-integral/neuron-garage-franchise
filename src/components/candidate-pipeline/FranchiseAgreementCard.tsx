@@ -17,7 +17,7 @@ import {
 import { SpouseForAgreement } from "./SpouseForAgreement";
 import { logActivity } from "@/lib/candidateActivity";
 import {
-  FA_SIGNER_ROLE_LABEL, FA_SIGNER_STATUS_LABEL, FA_STATUS_LABEL, canCancel, isEditable, sendBlockers, shortFingerprint,
+  FA_SIGNER_ROLE_LABEL, FA_SIGNER_STATUS_LABEL, FA_STATUS_LABEL, canCancel, finishedCopyBlocker, formatAgreementDay, isEditable, sendBlockers, shortFingerprint,
   type FaPacketStatus,
 } from "@/lib/franchiseAgreement";
 
@@ -56,7 +56,8 @@ export function FranchiseAgreementCard({ candidateDbId }: { candidateDbId?: stri
         supabase.from("fa_packets").select("*").eq("candidate_id", candidateDbId!).order("created_at", { ascending: false }),
         supabase.from("candidates").select("email").eq("id", candidateDbId!).maybeSingle(),
       ]);
-      const err = templates.error ?? packets.error ?? cand.error;
+      const copy = await supabase.rpc("fa_finished_copy_status", { _candidate_id: candidateDbId! });
+      const err = templates.error ?? packets.error ?? cand.error ?? copy.error;
       if (err) throw err;
       const open = (packets.data ?? []).find((p) => p.status !== "cancelled") ?? null;
       const signers = open
@@ -66,6 +67,7 @@ export function FranchiseAgreementCard({ candidateDbId }: { candidateDbId?: stri
         templates: templates.data ?? [], open, signers,
         cancelled: (packets.data ?? []).filter((p) => p.status === "cancelled"),
         email: cand.data?.email ?? null,
+        finishedCopy: copy.data?.[0] ?? null,
       };
     },
   });
@@ -78,7 +80,8 @@ export function FranchiseAgreementCard({ candidateDbId }: { candidateDbId?: stri
   const editable = isEditable(status);
   const areaValue = area ?? open?.geographic_area ?? "";
   const usedTemplate = d?.templates.find((t) => t.id === open?.template_id) ?? active;
-  const blockers = sendBlockers({ hasActiveVersion: !!active, geographicArea: areaValue, candidateEmail: d?.email });
+  const copyBlocker = finishedCopyBlocker(d?.finishedCopy, { geographicArea: areaValue, templateSha256: active?.file_sha256 });
+  const blockers = [...sendBlockers({ hasActiveVersion: !!active, geographicArea: areaValue, candidateEmail: d?.email }), ...(copyBlocker ? [copyBlocker] : [])];
 
   const run = async (name: string, fn: () => Promise<void>) => {
     setBusy(name);
@@ -163,6 +166,15 @@ export function FranchiseAgreementCard({ candidateDbId }: { candidateDbId?: stri
               placeholder="Describe the franchisee's geographic area, exactly as it should appear on Exhibit A."
             />
           </div>
+
+          <p className="text-xs rounded-md border bg-muted/40 px-3 py-2" data-testid="fa-finished-copy-status">
+            <span className="font-semibold">Finished agreement (7-day wait): </span>
+            {d!.finishedCopy
+              ? <>emailed {when(d!.finishedCopy.sent_at)} · fingerprint {shortFingerprint(d!.finishedCopy.file_sha256)} · {d!.finishedCopy.wait_over
+                  ? <>the 7 days are over (signing could open from {formatAgreementDay(d!.finishedCopy.earliest_signing_date)})</>
+                  : <>signing can open on {formatAgreementDay(d!.finishedCopy.earliest_signing_date)}</>}</>
+              : <>not emailed yet. Send it with the FDD from Step 2 to start the 7 days.</>}
+          </p>
 
           <SpouseForAgreement candidateDbId={candidateDbId} editable />
 

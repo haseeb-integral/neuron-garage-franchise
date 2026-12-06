@@ -2173,6 +2173,7 @@ export type Database = {
           completed_at: string | null
           countersigned_at: string | null
           created_at: string
+          delivery_id: string | null
           entity: NonNullable<Json>
           exhibit_c: NonNullable<Json>
           final_pdf_path: string | null
@@ -2197,6 +2198,7 @@ export type Database = {
           completed_at?: string | null
           countersigned_at?: string | null
           created_at?: string
+          delivery_id?: string | null
           entity?: NonNullable<Json>
           exhibit_c?: NonNullable<Json>
           final_pdf_path?: string | null
@@ -2220,6 +2222,7 @@ export type Database = {
           completed_at?: string | null
           countersigned_at?: string | null
           created_at?: string
+          delivery_id?: string | null
           entity?: NonNullable<Json>
           exhibit_c?: NonNullable<Json>
           final_pdf_path?: string | null
@@ -2241,6 +2244,13 @@ export type Database = {
             columns: ["candidate_id"]
             isOneToOne: false
             referencedRelation: "candidates"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fa_packets_delivery_id_fkey"
+            columns: ["delivery_id"]
+            isOneToOne: false
+            referencedRelation: "fa_deliveries"
             referencedColumns: ["id"]
           },
           {
@@ -4998,6 +5008,22 @@ export type Database = {
       enqueue_fdd_email: {
         Args: { _payload: Json; _send_id: string }
         Returns: undefined
+      }
+      fa_earliest_signing_date: { Args: { _sent: string }; Returns: string }
+      fa_finished_copy_status: {
+        Args: { _candidate_id: string }
+        Returns: {
+          delivery_id: string
+          earliest_signing_date: string
+          file_name: string
+          file_sha256: string
+          geographic_area: string
+          page_count: number
+          sent_at: string
+          template_id: string
+          template_sha256: string
+          wait_over: boolean
+        }[]
       }
       fdd_effective_date: {
         Args: { _received: string; _sent: string }

@@ -68,6 +68,17 @@ export default function PortalHome() {
     },
   });
 
+  // The finished franchise agreement (Exhibit A filled in) that was emailed, with its 7-day wait.
+  const agreement = useQuery({
+    queryKey: ["portal-agreement", portalCandidateId],
+    enabled: !!portalCandidateId,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("fa_finished_copy_status", { _candidate_id: portalCandidateId! });
+      if (error) throw error;
+      return data?.[0] ?? null;
+    },
+  });
+
   const stepFiles = useQuery({
     queryKey: ["portal-step-files", portalCandidateId, path.data?.stage],
     enabled: !!portalCandidateId && !!path.data,
@@ -194,6 +205,7 @@ export default function PortalHome() {
                       stepNum={s.num}
                       fddUnlocked={fddAccessAllowed(fddAccess.data)}
                       candidateId={portalCandidateId}
+                      agreement={s.num === 2 || s.num === 5 ? agreement.data ?? null : null}
                       files={(stepFiles.data ?? []).filter((f) => f.step_num === s.num)}
                       uploads={(myUploads.data ?? []).filter((u) => u.portal_step === s.num)}
                       onUploaded={() => qc.invalidateQueries({ queryKey: ["portal-my-uploads", portalCandidateId] })}

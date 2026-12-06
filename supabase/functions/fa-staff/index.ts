@@ -183,14 +183,25 @@ Deno.serve(async (req) => {
       const { data: cand } = await admin.from('candidates').select('first_name,last_name,email').eq('id', packet.candidate_id).maybeSingle()
       const name = `${cand?.first_name ?? ''} ${cand?.last_name ?? ''}`.trim()
       if (!cand?.email || !name) return json({ error: 'The candidate needs a name and email before sending.' }, 400)
+      // The prospect signs the exact finished agreement they were emailed, and only after holding it 7 days.
+      const { data: copies, error: cErr2 } = await admin.rpc('fa_finished_copy_status', { _candidate_id: packet.candidate_id })
+      if (cErr2) throw new Error(`finished copy status failed: ${cErr2.code}`)
+      const copy = copies?.[0]
+      if (!copy) return json({ error: 'Email the finished agreement (with Exhibit A filled in) from Step 2 first. The prospect must have it for 7 days before signing.' }, 409)
+      if (copy.template_sha256 !== packet.template_sha256 || copy.geographic_area !== normalizeArea(packet.geographic_area))
+        return json({ error: 'The Geographic Area or agreement version is different from the finished agreement that was emailed. Email a new finished agreement from Step 2. The 7 days start again.' }, 409)
+      if (!copy.wait_over) {
+        const day = new Date(`${copy.earliest_signing_date}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' })
+        return json({ error: `The prospect must have the finished agreement for 7 days. Signing can open on ${day}.` }, 409)
+      }
       const now = new Date().toISOString()
       const { data: sent, error } = await admin.from('fa_packets')
-        .update({ status: 'sent', sent_at: now, sent_by_email: actorEmail }).eq('id', packet.id).eq('status', 'draft').select('*').maybeSingle()
+        .update({ status: 'sent', sent_at: now, sent_by_email: actorEmail, delivery_id: copy.delivery_id }).eq('id', packet.id).eq('status', 'draft').select('*').maybeSingle()
       if (error) throw new Error(`send failed: ${error.code}`)
       if (!sent) return json({ error: 'This agreement was already sent.' }, 409)
       const { error: sErr } = await admin.from('fa_signers').insert({ packet_id: packet.id, role: 'franchisee', name, email: cand.email.trim().toLowerCase() })
       if (sErr) throw new Error(`signer insert failed: ${sErr.code}`)
-      await log('sent', { packet_id: packet.id, candidate_id: packet.candidate_id, template_id: packet.template_id }, { geographic_area: packet.geographic_area, template_sha256: packet.template_sha256, franchisee_email: cand.email })
+      await log('sent', { packet_id: packet.id, candidate_id: packet.candidate_id, template_id: packet.template_id }, { geographic_area: packet.geographic_area, template_sha256: packet.template_sha256, franchisee_email: cand.email, delivery_id: copy.delivery_id, finished_copy_sha256: copy.file_sha256, finished_copy_sent_at: copy.sent_at, earliest_signing_date: copy.earliest_signing_date })
       return json({ packet: sent })
     }
 

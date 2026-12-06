@@ -60,3 +60,63 @@ export function spouseContact(input: { rfcAnswers?: Record<string, unknown> | nu
     missingEmail: status === "partnered" && !email,
   };
 }
+
+// ---------------------------------------------------------------------------
+// 7-day agreement wait. Mirrors the database rule fa_earliest_signing_date().
+// The prospect must hold the finished agreement (Exhibit A filled in) for 7 full
+// calendar days. The count starts the day after it was sent, so signing opens on
+// day 8. Days are counted in Denver time.
+// ---------------------------------------------------------------------------
+export const FA_WAIT_DAYS = 7;
+
+const denverDay = (d: Date) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "America/Denver", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+
+/** The Denver calendar day (YYYY-MM-DD) the finished agreement was sent. */
+export const agreementSentDay = (sentAt: string) => denverDay(new Date(sentAt));
+
+/** Earliest day (YYYY-MM-DD, Denver) the agreement may be signed, or null with no send time. */
+export function agreementEarliestSigningDay(sentAt: string | null | undefined): string | null {
+  if (!sentAt) return null;
+  const sent = new Date(sentAt);
+  if (Number.isNaN(sent.getTime())) return null;
+  const day = new Date(`${denverDay(sent)}T12:00:00Z`);
+  day.setUTCDate(day.getUTCDate() + FA_WAIT_DAYS + 1);
+  return day.toISOString().slice(0, 10);
+}
+
+export function agreementWaitOver(sentAt: string | null | undefined, now: Date = new Date()): boolean {
+  const earliest = agreementEarliestSigningDay(sentAt);
+  return !!earliest && denverDay(now) >= earliest;
+}
+
+/** "2026-12-14" -> "December 14, 2026" */
+export const formatAgreementDay = (ymd?: string | null) =>
+  ymd ? new Date(`${ymd}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", year: "numeric", month: "long", day: "numeric" }) : "";
+
+/** The newest finished agreement confirmed sent to the prospect (from fa_finished_copy_status). */
+export interface FinishedCopy {
+  geographic_area: string;
+  template_sha256: string;
+  sent_at: string;
+  earliest_signing_date: string;
+  wait_over: boolean;
+}
+
+const looseArea = (s: string) =>
+  s.replace(/[\u2018\u2019\u2032]/g, "'").replace(/[\u201C\u201D\u2033]/g, '"').replace(/[\u2013\u2014\u2212]/g, "-")
+    .replace(/\u2026/g, "...").replace(/\s+/g, " ").trim();
+
+/** Why signing cannot open yet because of the finished agreement copy. null means it can. */
+export function finishedCopyBlocker(
+  copy: FinishedCopy | null | undefined,
+  draft: { geographicArea: string; templateSha256?: string | null },
+): string | null {
+  if (!copy) return "Email the finished agreement (with Exhibit A filled in) from Step 2 first. The prospect must have it for 7 days before signing.";
+  if (draft.templateSha256 && copy.template_sha256 !== draft.templateSha256)
+    return "The agreement version changed after the finished agreement was emailed. Email a new finished agreement from Step 2. The 7 days start again.";
+  if (looseArea(copy.geographic_area) !== looseArea(draft.geographicArea))
+    return "The Geographic Area is different from the finished agreement that was emailed. Email a new finished agreement from Step 2. The 7 days start again.";
+  if (!copy.wait_over) return `The prospect must have the finished agreement for 7 days. Signing can open on ${formatAgreementDay(copy.earliest_signing_date)}.`;
+  return null;
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canCancel, isEditable, sendBlockers, spouseContact } from "./franchiseAgreement";
+import { agreementEarliestSigningDay, agreementWaitOver, canCancel, finishedCopyBlocker, isEditable, sendBlockers, spouseContact } from "./franchiseAgreement";
 
 describe("franchise agreement staff rules", () => {
   it("cannot be sent without a version, a Geographic Area, and a candidate email", () => {
@@ -32,5 +32,48 @@ describe("franchise agreement staff rules", () => {
   it("no spouse email is needed when the prospect said neither, or we do not know yet", () => {
     expect(spouseContact({ rfcAnswers: { marital: "Neither", partner_email: "old@example.com" } })).toMatchObject({ status: "none", email: "", missingEmail: false });
     expect(spouseContact({})).toMatchObject({ status: "unknown", missingEmail: false });
+  });
+});
+
+describe("7-day agreement wait", () => {
+  // Sent Sunday Dec 6, 2026 at 3:14 PM Denver time.
+  const sent = "2026-12-06T22:14:00Z";
+
+  it("opens signing on the 8th day after the send day", () => {
+    expect(agreementEarliestSigningDay(sent)).toBe("2026-12-14");
+  });
+
+  it("counts the send day in Denver time, not UTC", () => {
+    // 11:30 PM Dec 6 in Denver is already Dec 7 in UTC.
+    expect(agreementEarliestSigningDay("2026-12-07T06:30:00Z")).toBe("2026-12-14");
+  });
+
+  it("stays locked through the 7th day and opens on the 8th", () => {
+    expect(agreementWaitOver(sent, new Date("2026-12-14T06:59:00Z"))).toBe(false); // 11:59 PM Dec 13 Denver
+    expect(agreementWaitOver(sent, new Date("2026-12-14T07:01:00Z"))).toBe(true); // 12:01 AM Dec 14 Denver
+  });
+
+  it("has no signing day when nothing was sent", () => {
+    expect(agreementEarliestSigningDay(null)).toBeNull();
+    expect(agreementWaitOver(null)).toBe(false);
+  });
+
+  const copy = { geographic_area: "Travis County, Texas", template_sha256: "abc", sent_at: sent, earliest_signing_date: "2026-12-14", wait_over: true };
+
+  it("blocks signing when no finished agreement was emailed", () => {
+    expect(finishedCopyBlocker(null, { geographicArea: "Travis County, Texas" })).toMatch(/Email the finished agreement/);
+  });
+
+  it("blocks signing until the 7 days are over and names the day", () => {
+    expect(finishedCopyBlocker({ ...copy, wait_over: false }, { geographicArea: "Travis County, Texas", templateSha256: "abc" })).toMatch(/December 14, 2026/);
+  });
+
+  it("blocks signing when the area or version differs from the copy that was emailed", () => {
+    expect(finishedCopyBlocker(copy, { geographicArea: "Williamson County, Texas", templateSha256: "abc" })).toMatch(/Geographic Area is different/);
+    expect(finishedCopyBlocker(copy, { geographicArea: "Travis County, Texas", templateSha256: "new" })).toMatch(/version changed/);
+  });
+
+  it("allows signing when the same copy was held 7 days", () => {
+    expect(finishedCopyBlocker(copy, { geographicArea: "Travis  County,\nTexas", templateSha256: "abc" })).toBeNull();
   });
 });

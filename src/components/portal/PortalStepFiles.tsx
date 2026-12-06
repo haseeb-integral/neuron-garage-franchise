@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { toastUploadSuccess, useUploadFlash } from "@/lib/uploadFeedback";
+import { agreementSentDay, formatAgreementDay } from "@/lib/franchiseAgreement";
 
 export interface StepFile { id: string; step_num: number; title: string; bucket_path: string; file_name: string; is_fdd: boolean }
 export interface MyUpload { id: string; portal_step: number | null; file_name: string; created_at: string }
@@ -28,10 +29,33 @@ async function openFdd() {
   if (w) w.location.href = url; else window.location.href = url;
 }
 
+/** The finished franchise agreement the prospect was emailed. Each download is logged for the audit trail. */
+async function downloadAgreement() {
+  const { data, error } = await supabase.functions.invoke("portal-fa-download", { body: {} });
+  const res = data as { url?: string; file_name?: string; error?: string } | null;
+  if (error || !res?.url) throw new Error(res?.error ?? "Couldn't open your franchise agreement. Please try again.");
+  const file = await fetch(res.url);
+  if (!file.ok) throw new Error("Couldn't open your franchise agreement. Please try again.");
+  const url = URL.createObjectURL(await file.blob());
+  const a = document.createElement("a");
+  a.href = url; a.download = res.file_name ?? "Neuron-Garage-Franchise-Agreement.pdf"; a.click();
+  URL.revokeObjectURL(url);
+}
+
+export interface PortalAgreement { sent_at: string; earliest_signing_date: string; wait_over: boolean }
+
 /** Downloads + uploads for one unlocked step on the prospect's path. */
-export function PortalStepFiles({ stepNum, candidateId, files, uploads, onUploaded, fddUnlocked = false }: {
+export function PortalStepFiles({ stepNum, candidateId, files, uploads, onUploaded, fddUnlocked = false, agreement = null }: {
   stepNum: number; candidateId: string; files: StepFile[]; uploads: MyUpload[]; onUploaded: () => void; fddUnlocked?: boolean;
+  agreement?: PortalAgreement | null;
 }) {
+  const [agreementBusy, setAgreementBusy] = useState(false);
+  const getAgreement = async () => {
+    setAgreementBusy(true);
+    try { await downloadAgreement(); toast.success("Your franchise agreement was downloaded"); }
+    catch (e) { toast.error(e instanceof Error ? e.message : "Please try again."); }
+    finally { setAgreementBusy(false); }
+  };
   const ref = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [lastSent, setLastSent] = useState<{ count: number; names: string[] } | null>(null);
@@ -76,11 +100,11 @@ export function PortalStepFiles({ stepNum, candidateId, files, uploads, onUpload
   const shared = files.filter((f) => !f.is_fdd);
 
   // Prospects have nothing to upload, so the "Send us a file" box is hidden (Sam, Nov 2026).
-  if (!fdd && shared.length === 0 && !PROSPECT_UPLOADS_ENABLED) return null;
+  if (!fdd && shared.length === 0 && !agreement && !PROSPECT_UPLOADS_ENABLED) return null;
 
   return (
     <div className="mt-4 border-t pt-4 space-y-3">
-      {(fdd || shared.length > 0) && (
+      {(fdd || shared.length > 0 || agreement) && (
         <div className="space-y-1.5">
           <div className="text-xs font-bold uppercase tracking-wider text-portal-navy">Files for you</div>
           {fdd && (
@@ -91,6 +115,20 @@ export function PortalStepFiles({ stepNum, candidateId, files, uploads, onUpload
             </Button>
           )}
           {fdd && !fddUnlocked && <p className="text-xs text-muted-foreground">The FDD download opens after the Neuron Garage team emails your FDD.</p>}
+          {agreement && (
+            <div className="pt-1 space-y-1" data-testid="portal-agreement">
+              <Button size="sm" className="bg-portal-navy text-portal-navy-foreground hover:bg-portal-navy/90"
+                disabled={agreementBusy} onClick={getAgreement}>
+                {agreementBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />} Download your franchise agreement
+              </Button>
+              <p className="text-xs text-muted-foreground">
+                This is your finished agreement, with your Geographic Area filled in on Exhibit A. We emailed it to you on {formatAgreementDay(agreementSentDay(agreement.sent_at))}.{" "}
+                {agreement.wait_over
+                  ? "You have now had it for 7 days."
+                  : `You need to have it for 7 days before signing, so the earliest signing day is ${formatAgreementDay(agreement.earliest_signing_date)}.`}
+              </p>
+            </div>
+          )}
           {shared.map((f) => (
             <button key={f.id} onClick={() => openSigned("portal_files", f.bucket_path, f.file_name)}
               className="flex items-center gap-2 text-sm hover:underline text-left">

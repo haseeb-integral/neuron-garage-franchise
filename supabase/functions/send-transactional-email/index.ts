@@ -63,11 +63,13 @@ Deno.serve(async (req) => {
   let messageId: string
   let noticeDispatch: unknown
   let fddRequest: unknown
+  let faInvite: unknown
   let templateData: Record<string, any> = {}
   try {
     const body = await req.json()
     noticeDispatch = body.noticeDispatch
     fddRequest = body.fddRequest
+    faInvite = body.faInvite
     templateName = body.templateName || body.template_name
     recipientEmail = body.recipientEmail || body.recipient_email
     messageId = crypto.randomUUID()
@@ -176,6 +178,33 @@ Deno.serve(async (req) => {
         await supabase.from('fdd_email_sends').update({ status: 'failed', error_message: 'The agreement copy could not be linked. Nothing was sent.' }).eq('id', fddSendId)
         return new Response(JSON.stringify({ error: 'Could not save the agreement send record. Nothing was sent. Please try again.' }), { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
       }
+    }
+  }
+
+  // Agreement signing links: only the server that just made the link knows its secret. The recipient and
+  // every word of the email come from the saved signer record, never from the caller.
+  if (templateName === 'fa-signer-invite') {
+    const deny = (status: number, error: string) => new Response(JSON.stringify({ error }), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+    const invite = z.object({ signerId: z.string().uuid(), token: z.string().regex(/^[0-9a-f]{64}$/) }).strict().safeParse(faInvite)
+    if (!invite.success) return deny(403, 'Server notice only')
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(invite.data.token))
+    const hash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
+    const { data: signer } = await supabase.from('fa_signers').select('id, packet_id, role, name, email, token_expires_at, spouse_of, status')
+      .eq('id', invite.data.signerId).eq('token_hash', hash).maybeSingle()
+    if (!signer || signer.status === 'signed' || !['spouse', 'owner'].includes(signer.role) || !signer.token_expires_at || new Date(signer.token_expires_at) <= new Date()) return deny(403, 'Invalid signing link')
+    const { data: packet } = await supabase.from('fa_packets').select('status, entity').eq('id', signer.packet_id).maybeSingle()
+    if (!packet || packet.status !== 'awaiting_others') return deny(409, 'This agreement is not waiting on signers')
+    const { data: people } = await supabase.from('fa_signers').select('id, role, name').eq('packet_id', signer.packet_id)
+    const franchisee = people?.find((x) => x.role === 'franchisee')?.name ?? ''
+    const entity = (packet.entity ?? {}) as Record<string, unknown>
+    const party = entity.signing_as === 'llc' && typeof entity.llc_name === 'string' && entity.llc_name ? `${franchisee} (${entity.llc_name})` : franchisee
+    effectiveRecipient = signer.email
+    idempotencyKey = `fa-invite-${signer.id}-${hash.slice(0, 16)}`
+    templateData = {
+      signerName: signer.name, franchiseeName: party,
+      itemText: signer.role === 'spouse' ? 'the Spouse or Partner Consent (Exhibit B)' : 'the Personal Guaranty (Exhibit D)',
+      url: `https://neuron-garage-franchise.lovable.app/sign-agreement#${invite.data.token}`,
+      expiresOn: new Date(signer.token_expires_at).toLocaleDateString('en-US', { timeZone: 'America/Denver', year: 'numeric', month: 'long', day: 'numeric' }),
     }
   }
 

@@ -120,3 +120,15 @@ export function finishedCopyBlocker(
   if (!copy.wait_over) return `The prospect must have the finished agreement for 7 days. Signing can open on ${formatAgreementDay(copy.earliest_signing_date)}.`;
   return null;
 }
+
+/** Spouses, partners and extra owners sign through a private emailed link. */
+export const usesLink = (role: string) => role === "spouse" || role === "owner";
+
+/** One short line for staff about a signer's link email. */
+export function inviteNote(s: { invite_status?: string | null; invite_sent_at?: string | null; token_expires_at?: string | null }, now: Date = new Date()): string {
+  if (!s.invite_sent_at) return "Link not sent yet";
+  if (s.invite_status === "blocked") return "Email blocked (they unsubscribed). Send a new link and copy it to them.";
+  if (s.invite_status === "failed") return "Email could not be sent. Send a new link.";
+  if (!s.token_expires_at || new Date(s.token_expires_at).getTime() <= now.getTime()) return "Link expired. Send a new link.";
+  return `Link emailed ${new Date(s.invite_sent_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
+}

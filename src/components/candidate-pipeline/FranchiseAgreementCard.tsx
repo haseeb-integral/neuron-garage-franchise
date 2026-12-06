@@ -17,7 +17,7 @@ import {
 import { SpouseForAgreement } from "./SpouseForAgreement";
 import { logActivity } from "@/lib/candidateActivity";
 import {
-  FA_SIGNER_ROLE_LABEL, FA_SIGNER_STATUS_LABEL, FA_STATUS_LABEL, canCancel, finishedCopyBlocker, formatAgreementDay, isEditable, sendBlockers, shortFingerprint,
+  FA_SIGNER_ROLE_LABEL, FA_SIGNER_STATUS_LABEL, FA_STATUS_LABEL, canCancel, inviteNote, usesLink, finishedCopyBlocker, formatAgreementDay, isEditable, sendBlockers, shortFingerprint,
   type FaPacketStatus,
 } from "@/lib/franchiseAgreement";
 
@@ -45,6 +45,7 @@ export function FranchiseAgreementCard({ candidateDbId }: { candidateDbId?: stri
   const [confirmSend, setConfirmSend] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
+  const [newLink, setNewLink] = useState<{ url: string; email_status: string; name: string; email: string; expires_at: string } | null>(null);
 
   const key = ["franchise-agreement", candidateDbId];
   const q = useQuery({
@@ -61,7 +62,7 @@ export function FranchiseAgreementCard({ candidateDbId }: { candidateDbId?: stri
       if (err) throw err;
       const open = (packets.data ?? []).find((p) => p.status !== "cancelled") ?? null;
       const signers = open
-        ? (await supabase.from("fa_signers").select("id, role, name, email, status, signed_at").eq("packet_id", open.id).order("created_at")).data ?? []
+        ? (await supabase.from("fa_signers").select("id, role, name, email, status, signed_at, invite_status, invite_sent_at, token_expires_at").eq("packet_id", open.id).order("created_at")).data ?? []
         : [];
       return {
         templates: templates.data ?? [], open, signers,
@@ -113,6 +114,11 @@ export function FranchiseAgreementCard({ candidateDbId }: { candidateDbId?: stri
     setArea(null);
     await logActivity(candidateDbId, "note", `Franchise agreement sent for signing (${active!.version_label})`, { source: "franchise_agreement" });
     toast.success("Agreement sent for signing");
+  });
+
+  const resend = (signerId: string) => run(`resend-${signerId}`, async () => {
+    const res = await callStaff({ action: "resend_link", signer_id: signerId });
+    setNewLink(res.link);
   });
 
   const cancel = () => run("cancel", async () => {
@@ -205,6 +211,16 @@ export function FranchiseAgreementCard({ candidateDbId }: { candidateDbId?: stri
                       <span className="font-medium">{s.name}</span>
                       <span className="text-muted-foreground">{FA_SIGNER_ROLE_LABEL[s.role] ?? s.role} · {s.email}</span>
                       <Badge variant="outline">{FA_SIGNER_STATUS_LABEL[s.status] ?? s.status}</Badge>
+                      {usesLink(s.role) && s.status !== "signed" && (
+                        <>
+                          <span className={`text-xs ${s.invite_status === "sent" ? "text-muted-foreground" : "text-destructive font-medium"}`}>{inviteNote(s)}</span>
+                          {status === "awaiting_others" && (
+                            <Button size="sm" variant="outline" className="h-7" disabled={!!busy} onClick={() => resend(s.id)}>
+                              {busy === `resend-${s.id}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />} Send a new link
+                            </Button>
+                          )}
+                        </>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -266,6 +282,27 @@ export function FranchiseAgreementCard({ candidateDbId }: { candidateDbId?: stri
           <AlertDialogFooter>
             <AlertDialogCancel>Go back</AlertDialogCancel>
             <AlertDialogAction onClick={send}>Send for signing</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={!!newLink} onOpenChange={(o) => { if (!o) setNewLink(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>New signing link for {newLink?.name}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {newLink?.email_status === "sent"
+                ? `We emailed the new link to ${newLink.email}. The old link no longer works.`
+                : newLink?.email_status === "blocked"
+                  ? `${newLink.email} has unsubscribed from our emails, so the email was not sent. Copy the link below and send it to them another way.`
+                  : `The email to ${newLink?.email} could not be sent. Copy the link below and send it to them another way.`}
+              {" "}This link works until {newLink ? format(new Date(newLink.expires_at), "MMM d, yyyy") : ""}. It is shown only once.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <Input readOnly value={newLink?.url ?? ""} aria-label="Private signing link" onFocus={(e) => e.currentTarget.select()} />
+          <AlertDialogFooter>
+            <AlertDialogCancel>Close</AlertDialogCancel>
+            <AlertDialogAction onClick={(e) => { e.preventDefault(); void navigator.clipboard.writeText(newLink?.url ?? "").then(() => toast.success("Link copied")); }}>Copy link</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

@@ -288,6 +288,13 @@
       "when": 1796596788601,
       "tag": "0040_portal_my_agreement_signing",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796598128168,
+      "tag": "0041_fa_other_signers_links",
+      "breakpoints": true
     }
   ]
 }

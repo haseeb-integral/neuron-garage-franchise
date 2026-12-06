@@ -2,21 +2,19 @@ import { useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FunctionsHttpError } from "@supabase/supabase-js";
-import { ArrowLeft, Check, Loader2, Plus, ShieldCheck, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, Loader2, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AgreementViewer } from "@/components/portal/AgreementViewer";
+import { ConsentCard } from "@/components/portal/AgreementConsentCard";
 import { US_STATE_NAME_TO_ABBR } from "@/lib/usStates";
-import {
-  ESIGN_CONSENT_AGREE, ESIGN_CONSENT_FULL_TEXT, ESIGN_CONSENT_INTRO, ESIGN_CONSENT_POINTS, ESIGN_CONSENT_TITLE, ESIGN_CONSENT_VERSION,
-} from "@/lib/portalForms/esign";
+import { ESIGN_CONSENT_FULL_TEXT, ESIGN_CONSENT_VERSION } from "@/lib/portalForms/esign";
 import { formatAgreementDay } from "@/lib/franchiseAgreement";
 import logo from "@/assets/neuron-garage-logo.png";
 import {
@@ -185,25 +183,6 @@ export default function PortalAgreement() {
 
 function GateNote({ text }: { text: string }) {
   return <p role="status" data-testid="fa-gate" className="rounded-xl border-2 border-portal-yellow bg-portal-yellow/15 p-4 text-sm font-medium">{text}</p>;
-}
-
-function ConsentCard({ busy, onAgree }: { busy: boolean; onAgree: () => void }) {
-  const [ok, setOk] = useState(false);
-  return (
-    <section className="rounded-xl border p-6 space-y-4" data-testid="fa-consent">
-      <div className="flex items-center gap-2"><ShieldCheck className="h-6 w-6 text-portal-navy" /><h2 className="text-xl font-bold text-portal-navy">{ESIGN_CONSENT_TITLE}</h2></div>
-      <p className="text-sm leading-relaxed">{ESIGN_CONSENT_INTRO}</p>
-      <ul className="space-y-2 text-sm">
-        {ESIGN_CONSENT_POINTS.map((pt) => <li key={pt.label}><span className="font-semibold">{pt.label}{pt.label.endsWith("?") ? "" : ":"}</span> {pt.text}</li>)}
-      </ul>
-      <label className="flex items-start gap-2.5 text-sm font-medium cursor-pointer">
-        <Checkbox checked={ok} onCheckedChange={(v) => setOk(!!v)} className="mt-0.5" /> {ESIGN_CONSENT_AGREE}
-      </label>
-      <Button disabled={!ok || busy} className="bg-portal-navy text-portal-navy-foreground hover:bg-portal-navy/90" onClick={onAgree}>
-        {busy && <Loader2 className="h-4 w-4 animate-spin" />} Continue
-      </Button>
-    </section>
-  );
 }
 
 const blankPerson = (name = "", address = ""): FaPerson => ({ name, address, title: "" });

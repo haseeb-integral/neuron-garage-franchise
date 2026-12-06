@@ -3,6 +3,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors'
 import { z } from 'npm:zod@3'
 import { PDFDocument, StandardFonts, rgb } from 'npm:pdf-lib@1.17.1'
+import { inviteSigner } from '../_shared/faInvites.ts'
 import { EXHIBIT_A_LAYOUTS, EXHIBIT_A_MAX_CHARS, normalizeArea, placeExhibitA } from './exhibitALayout.ts'
 
 const BUCKET = 'franchise-agreements'
@@ -28,6 +29,7 @@ const Body = z.discriminatedUnion('action', [
     geographic_area: z.string().trim().min(1).max(EXHIBIT_A_MAX_CHARS),
   }).strict(),
   z.object({ action: z.literal('send'), packet_id: z.string().uuid() }).strict(),
+  z.object({ action: z.literal('resend_link'), signer_id: z.string().uuid() }).strict(),
   z.object({ action: z.literal('cancel'), packet_id: z.string().uuid(), reason: z.string().trim().min(3).max(500) }).strict(),
 ])
 
@@ -170,6 +172,18 @@ Deno.serve(async (req) => {
         delivery_id: id, geographic_area: area, version_label: tpl.version_label, template_sha256: tpl.file_sha256, file_sha256: sha, file_name: fileName,
       })
       return json({ delivery })
+    }
+
+    // Give a spouse, partner or extra owner a fresh private link. The old link stops working.
+    if (body.action === 'resend_link') {
+      const { data: signer } = await admin.from('fa_signers').select('id, packet_id, role, status').eq('id', body.signer_id).maybeSingle()
+      if (!signer || !['spouse', 'owner'].includes(signer.role)) return json({ error: 'This signer does not use an emailed link.' }, 400)
+      if (signer.status === 'signed') return json({ error: 'This person has already signed.' }, 409)
+      const { data: p } = await admin.from('fa_packets').select('status').eq('id', signer.packet_id).maybeSingle()
+      if (p?.status !== 'awaiting_others') return json({ error: 'This agreement is not waiting on other signers.' }, 409)
+      const result = await inviteSigner(admin, signer.id, actor, 'resend')
+      if (!result) return json({ error: 'This person has already signed.' }, 409)
+      return json({ link: result })
     }
 
     const { data: packet } = await admin.from('fa_packets').select('*').eq('id', body.packet_id).maybeSingle()

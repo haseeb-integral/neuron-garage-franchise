@@ -2344,10 +2344,14 @@ export type Database = {
           email: string
           first_viewed_at: string | null
           id: string
+          invite_sent_at: string | null
+          invite_status: string | null
           name: string
           packet_id: string
+          partnered: boolean | null
           role: string
           signed_at: string | null
+          spouse_of: string | null
           status: string
           title: string | null
           token_expires_at: string | null
@@ -2359,10 +2363,14 @@ export type Database = {
           email: string
           first_viewed_at?: string | null
           id?: string
+          invite_sent_at?: string | null
+          invite_status?: string | null
           name: string
           packet_id: string
+          partnered?: boolean | null
           role: string
           signed_at?: string | null
+          spouse_of?: string | null
           status?: string
           title?: string | null
           token_expires_at?: string | null
@@ -2373,10 +2381,14 @@ export type Database = {
           email?: string
           first_viewed_at?: string | null
           id?: string
+          invite_sent_at?: string | null
+          invite_status?: string | null
           name?: string
           packet_id?: string
+          partnered?: boolean | null
           role?: string
           signed_at?: string | null
+          spouse_of?: string | null
           status?: string
           title?: string | null
           token_expires_at?: string | null
@@ -2388,6 +2400,13 @@ export type Database = {
             columns: ["packet_id"]
             isOneToOne: false
             referencedRelation: "fa_packets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fa_signers_spouse_of_fkey"
+            columns: ["spouse_of"]
+            isOneToOne: false
+            referencedRelation: "fa_signers"
             referencedColumns: ["id"]
           },
         ]

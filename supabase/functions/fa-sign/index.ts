@@ -7,6 +7,7 @@ import {
   FA_COMPONENT_ORDER, FA_SIGN_PAGES, fddEarliestSigningDay, fddWaitOver, franchiseeComponents, otherSigners,
   setupProblems, signedText, typedNameMatches, type FaSetup,
 } from '../_shared/faSigning.ts'
+import { inviteOtherSigners } from '../_shared/faInvites.ts'
 
 const BUCKET = 'franchise-agreements'
 const json = (b: unknown, status = 200) =>
@@ -152,7 +153,11 @@ Deno.serve(async (req) => {
       await admin.from('fa_signers').update({ status: 'signed', signed_at: now.toISOString() }).eq('id', signer.id)
       const { data: moved, error: mErr } = await admin.from('fa_packets').update({ status: next }).eq('id', packet.id).eq('status', 'sent').select('id').maybeSingle()
       if (mErr) throw new Error(`packet advance failed: ${mErr.code}`)
-      if (moved) await log('franchisee_completed', { next_status: next, other_signers: others })
+      if (moved) {
+        await log('franchisee_completed', { next_status: next, other_signers: others })
+        // Each spouse, partner and extra owner now gets their own private link by email.
+        if (others.length) await inviteOtherSigners(admin, packet.id, setup, actor)
+      }
     }
     return json(await view(admin, candId as string, false))
   } catch (e) {

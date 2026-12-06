@@ -85,3 +85,35 @@ describe("FDD waiting period for signing", () => {
     expect(fddWaitOver(null)).toBe(false);
   });
 });
+
+import { linkExpired, linkSignedText, linkSignerComponents, linkSignerDone } from "../../supabase/functions/_shared/faSigning";
+
+describe("signers who use a private link", () => {
+  it("a spouse or partner signs only Exhibit B", () => {
+    expect(linkSignerComponents("spouse", null)).toEqual(["exhibit_b"]);
+  });
+  it("an extra owner must first say if they have a spouse or partner", () => {
+    expect(linkSignerComponents("owner", null)).toBeNull();
+    expect(linkSignerDone("owner", null, ["exhibit_d"])).toBe(false);
+  });
+  it("an extra owner with a partner signs Exhibit D only; without one, also the not-married line on Exhibit B", () => {
+    expect(linkSignerComponents("owner", true)).toEqual(["exhibit_d"]);
+    expect(linkSignerComponents("owner", false)).toEqual(["exhibit_b", "exhibit_d"]);
+    expect(linkSignerDone("owner", false, ["exhibit_d"])).toBe(false);
+    expect(linkSignerDone("owner", false, ["exhibit_d", "exhibit_b"])).toBe(true);
+  });
+  it("links stop working after they expire", () => {
+    const now = new Date("2026-12-20T12:00:00Z");
+    expect(linkExpired("2026-12-20T11:59:00Z", now)).toBe(true);
+    expect(linkExpired("2026-12-20T12:01:00Z", now)).toBe(false);
+    expect(linkExpired(null, now)).toBe(true);
+  });
+  it("a spouse's signature saves the four consent statements, an owner's guaranty has no title", () => {
+    const base = { typedName: "Pat Doe", printedName: "Pat Doe", date: "December 14, 2026", franchisee: "XYZ LLC", llcName: "XYZ LLC", llcState: "TX", spouseOfName: "Susan Doe" };
+    const b = linkSignedText("exhibit_b", { ...base, role: "spouse" });
+    expect(b).toContain("spouse or domestic partner of Susan Doe");
+    expect(b).toContain("4) That he or she consents to execution of the Guaranty");
+    expect(linkSignedText("exhibit_b", { ...base, role: "owner" })).toContain("is not married");
+    expect(linkSignedText("exhibit_d", { ...base, role: "owner" })).toContain("XYZ LLC, a(n) TX limited liability company");
+  });
+});

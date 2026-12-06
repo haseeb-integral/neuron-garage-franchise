@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agreementEarliestSigningDay, agreementWaitOver, canCancel, finishedCopyBlocker, isEditable, sendBlockers, spouseContact } from "./franchiseAgreement";
+import { agreementEarliestSigningDay, agreementWaitOver, canCancel, finishedCopyBlocker, inviteNote, isEditable, sendBlockers, spouseContact } from "./franchiseAgreement";
 
 describe("franchise agreement staff rules", () => {
   it("cannot be sent without a version, a Geographic Area, and a candidate email", () => {
@@ -75,5 +75,15 @@ describe("7-day agreement wait", () => {
 
   it("allows signing when the same copy was held 7 days", () => {
     expect(finishedCopyBlocker(copy, { geographicArea: "Travis  County,\nTexas", templateSha256: "abc" })).toBeNull();
+  });
+});
+
+describe("staff note about a signing link", () => {
+  const now = new Date("2026-12-20T12:00:00Z");
+  it("tells staff when a link expired or its email was blocked", () => {
+    expect(inviteNote({}, now)).toBe("Link not sent yet");
+    expect(inviteNote({ invite_status: "blocked", invite_sent_at: "2026-12-10T12:00:00Z", token_expires_at: "2026-12-24T12:00:00Z" }, now)).toMatch(/blocked/);
+    expect(inviteNote({ invite_status: "sent", invite_sent_at: "2026-12-01T12:00:00Z", token_expires_at: "2026-12-15T12:00:00Z" }, now)).toMatch(/expired/);
+    expect(inviteNote({ invite_status: "sent", invite_sent_at: "2026-12-10T12:00:00Z", token_expires_at: "2026-12-24T12:00:00Z" }, now)).toMatch(/^Link emailed/);
   });
 });

@@ -148,3 +148,57 @@ export function signedText(component: FaComponent, input: {
         'GUARANTOR', `By: ${typedName}`, `Date: ${date}`, `Print Name: ${printedName}`].join('\n')
   }
 }
+
+// ---------------------------------------------------------------------------
+// Other signers: a spouse or partner, and each extra LLC owner. They sign through a private link.
+// ---------------------------------------------------------------------------
+export type OtherRole = 'spouse' | 'owner'
+export const FA_LINK_DAYS = 14
+
+/**
+ * What a link signer signs. A spouse or partner signs the consent on Exhibit B. An extra owner signs the
+ * guaranty on Exhibit D, and the "not married" line on Exhibit B when they have no spouse or partner.
+ * null means the owner has not yet said whether they have a spouse or partner.
+ */
+export function linkSignerComponents(role: OtherRole, partnered: boolean | null | undefined): FaComponent[] | null {
+  if (role === 'spouse') return ['exhibit_b']
+  if (partnered === null || partnered === undefined) return null
+  return partnered ? ['exhibit_d'] : ['exhibit_b', 'exhibit_d']
+}
+
+/** True when this link signer has nothing left to sign. */
+export function linkSignerDone(role: OtherRole, partnered: boolean | null | undefined, signedComponents: string[]): boolean {
+  const need = linkSignerComponents(role, partnered)
+  return !!need && need.every((c) => signedComponents.includes(c))
+}
+
+export const linkExpired = (expiresAt: string | null | undefined, now: Date = new Date()) =>
+  !expiresAt || new Date(expiresAt).getTime() <= now.getTime()
+
+/** The exact words saved with a link signer's signature. */
+export function linkSignedText(component: 'exhibit_b' | 'exhibit_d', input: {
+  role: OtherRole; typedName: string; printedName: string; date: string
+  /** The franchisee as printed on the agreement: the LLC name, or the person's name. */
+  franchisee: string; llcName: string; llcState: string
+  /** For a spouse or partner: the person they are the spouse or partner of. */
+  spouseOfName: string
+}): string {
+  const { role, typedName, printedName, date } = input
+  if (component === 'exhibit_d') {
+    return ["EXHIBIT D - GUARANTY AND ASSUMPTION OF FRANCHISEE'S OBLIGATIONS",
+      `Franchisee: ${input.llcName}, a(n) ${input.llcState} limited liability company`,
+      'GUARANTOR', `By: ${typedName}`, `Date: ${date}`, `Print Name: ${printedName}`].join('\n')
+  }
+  if (role === 'spouse') {
+    return ['EXHIBIT B - SPOUSE OR DOMESTIC PARTNER CONSENT',
+      `The undersigned, being the legal spouse or domestic partner of ${input.spouseOfName} (Franchisee, or an owner of Franchisee: ${input.franchisee}), hereby states:`,
+      '1) That he or she has read and understands the Neuron Garage Franchise Agreement and the Franchise Disclosure Document; and',
+      '2) That he or she consents to the terms and conditions of the Franchise Agreement, including but not limited to those concerning transfer; and',
+      '3) That he or she consents to execution of the Franchise Agreement by Franchisee; and',
+      "4) That he or she consents to execution of the Guaranty and Assumption of Franchisee's Obligations.",
+      `Dated: ${date}`, `Signature: ${typedName}`, `Print Name: ${printedName}`].join('\n')
+  }
+  return ['EXHIBIT B - SPOUSE OR DOMESTIC PARTNER CONSENT',
+    `By his or her signature below, the undersigned, an owner of Franchisee (${input.franchisee}), hereby states that he or she is not married and does not have a legal spouse or domestic partner.`,
+    `Dated: ${date}`, `Signature: ${typedName}`, `Print Name: ${printedName}`].join('\n')
+}

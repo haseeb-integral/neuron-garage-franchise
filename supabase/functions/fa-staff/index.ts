@@ -2,7 +2,8 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors'
 import { z } from 'npm:zod@3'
-import { PDFDocument } from 'npm:pdf-lib@1.17.1'
+import { PDFDocument, StandardFonts, rgb } from 'npm:pdf-lib@1.17.1'
+import { EXHIBIT_A_LAYOUTS, EXHIBIT_A_MAX_CHARS, normalizeArea, placeExhibitA } from './exhibitALayout.ts'
 
 const BUCKET = 'franchise-agreements'
 const json = (b: unknown, status = 200) =>
@@ -20,6 +21,11 @@ const Body = z.discriminatedUnion('action', [
     candidate_id: z.string().uuid(),
     template_id: z.string().uuid(),
     geographic_area: z.string().trim().max(4000),
+  }).strict(),
+  z.object({
+    action: z.literal('prepare_finished_copy'),
+    candidate_id: z.string().uuid(),
+    geographic_area: z.string().trim().min(1).max(EXHIBIT_A_MAX_CHARS),
   }).strict(),
   z.object({ action: z.literal('send'), packet_id: z.string().uuid() }).strict(),
   z.object({ action: z.literal('cancel'), packet_id: z.string().uuid(), reason: z.string().trim().min(3).max(500) }).strict(),
@@ -115,6 +121,55 @@ Deno.serve(async (req) => {
       }
       await log('prepared', { packet_id: created.id, candidate_id: created.candidate_id, template_id: tpl.id }, { geographic_area: body.geographic_area, version_label: tpl.version_label, template_sha256: tpl.file_sha256 })
       return json({ packet: created })
+    }
+
+    // Build the finished agreement: the standalone agreement with the Geographic Area printed on Exhibit A.
+    // It is fingerprinted and stored so the prospect later signs the exact copy they were sent.
+    if (body.action === 'prepare_finished_copy') {
+      const area = normalizeArea(body.geographic_area)
+      if (!area) return json({ error: 'The Geographic Area has a character that cannot be printed. Please use plain letters, numbers, and punctuation.' }, 400)
+      const { data: cand } = await admin.from('candidates').select('id,first_name,last_name').eq('id', body.candidate_id).maybeSingle()
+      if (!cand) return json({ error: 'Candidate not found.' }, 404)
+      const { data: open } = await admin.from('fa_packets').select('id,status').eq('candidate_id', body.candidate_id).neq('status', 'cancelled').maybeSingle()
+      if (open && open.status !== 'draft') return json({ error: 'This agreement was already sent for signing. Cancel that signing before changing Exhibit A.' }, 409)
+      const { data: tpl } = await admin.from('fa_templates').select('id,file_sha256,bucket_path,version_label').eq('is_active', true).maybeSingle()
+      if (!tpl) return json({ error: 'Upload a franchise agreement version first.' }, 409)
+      const layout = EXHIBIT_A_LAYOUTS[tpl.file_sha256]
+      if (!layout) return json({ error: 'This agreement version needs its Exhibit A spot set up before it can be sent. Please ask for help.' }, 409)
+      const { data: file, error: dErr } = await admin.storage.from(BUCKET).download(tpl.bucket_path)
+      if (dErr || !file) throw new Error('template download failed')
+      const source = await file.arrayBuffer()
+      if (hex(await crypto.subtle.digest('SHA-256', source)) !== tpl.file_sha256) throw new Error('template fingerprint mismatch')
+      const doc = await PDFDocument.load(source)
+      const font = await doc.embedFont(StandardFonts.Helvetica)
+      const placed = placeExhibitA(area, layout, (t, size) => font.widthOfTextAtSize(t, size))
+      if (!placed) return json({ error: 'The Geographic Area is too long to fit on Exhibit A. Please shorten it.' }, 400)
+      const page = doc.getPage(layout.pageIndex)
+      for (const row of placed.rows) page.drawText(row.text, { x: row.x, y: row.y, size: placed.size, font, color: rgb(0, 0, 0) })
+      const out = await doc.save()
+      const sha = hex(await crypto.subtle.digest('SHA-256', out))
+      const id = crypto.randomUUID()
+      const path = `finished/${cand.id}/${id}.pdf`
+      const safe = `${cand.first_name ?? ''} ${cand.last_name ?? ''}`.trim().replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '')
+      const fileName = `Neuron-Garage-Franchise-Agreement${safe ? `-${safe}` : ''}.pdf`
+      const { error: uErr } = await admin.storage.from(BUCKET).upload(path, out, { contentType: 'application/pdf', upsert: false })
+      if (uErr) throw new Error('finished copy upload failed')
+      const { data: delivery, error: iErr } = await admin.from('fa_deliveries').insert({
+        id, candidate_id: cand.id, template_id: tpl.id, template_sha256: tpl.file_sha256, geographic_area: area,
+        bucket_path: path, file_name: fileName, file_sha256: sha, page_count: doc.getPageCount(), size_bytes: out.byteLength,
+        prepared_by: userId, prepared_by_email: actorEmail,
+      }).select('*').single()
+      if (iErr) throw new Error(`finished copy insert failed: ${iErr.code}`)
+      // Keep the Step 5 signing draft on the same Exhibit A text, so both screens agree.
+      const values = { template_id: tpl.id, template_sha256: tpl.file_sha256, geographic_area: area }
+      const { error: pErr } = open
+        ? await admin.from('fa_packets').update(values).eq('id', open.id).eq('status', 'draft')
+        : await admin.from('fa_packets').insert({ candidate_id: cand.id, ...values, prepared_by: userId, prepared_by_email: actorEmail })
+      if (pErr) throw new Error(`draft sync failed: ${pErr.code}`)
+      await log('finished_copy_prepared', { candidate_id: cand.id, template_id: tpl.id }, {
+        delivery_id: id, geographic_area: area, version_label: tpl.version_label, template_sha256: tpl.file_sha256, file_sha256: sha, file_name: fileName,
+      })
+      return json({ delivery })
     }
 
     const { data: packet } = await admin.from('fa_packets').select('*').eq('id', body.packet_id).maybeSingle()

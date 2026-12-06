@@ -5,6 +5,8 @@ import { Download, Mail, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { shortFingerprint } from "@/lib/franchiseAgreement";
 import { earliestSigningDate, formatDay } from "@/lib/fddCompliance";
 import { fddPortalUnlocked } from "@/lib/fddPortalAccess";
 
@@ -27,6 +29,10 @@ function toDateInput(iso: string | null): string {
   return `${d.getFullYear()}-${m}-${day}`;
 }
 
+interface FinishedCopy { id: string; status: string; geographic_area: string; file_name: string; file_sha256: string; bucket_path: string; recipient_email: string | null; sent_at: string | null; created_at: string; error_message: string | null }
+const COPY_STATUS: Record<string, string> = { prepared: "Prepared, not sent", queued: "Waiting for send confirmation", sent: "Sent", failed: "Not sent" };
+const AREA_MAX = 1200;
+
 function fromDateInput(v: string): string | null {
   if (!v) return null;
   return new Date(v + "T12:00:00").toISOString();
@@ -46,6 +52,26 @@ export function FddSentDateField({ candidateDbId, fallbackDate, onMirror, onComp
   const [versionId, setVersionId] = useState<string>("");
   const [versions, setVersions] = useState<{ id: string; file_name: string; fdd_issuance_date: string | null; created_at: string; deleted_at: string | null }[]>([]);
   const [log, setLog] = useState<{ event: string; at: string; actor_email: string | null; fdd_file_id: string | null }[]>([]);
+
+  const [area, setArea] = useState("");
+  const [copies, setCopies] = useState<FinishedCopy[]>([]);
+  const [copyError, setCopyError] = useState(false);
+  const lastSentCopy = copies.find((c) => c.status === "sent");
+  const withAgreement = area.trim().length > 0;
+
+  const downloadCopy = async (copy: FinishedCopy) => {
+    try {
+      const { data, error } = await supabase.storage.from("franchise-agreements").download(copy.bucket_path);
+      if (error || !data) throw error ?? new Error("missing");
+      const url = URL.createObjectURL(data);
+      const a = document.createElement("a");
+      a.href = url; a.download = copy.file_name;
+      document.body.appendChild(a); a.click(); a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      toast.error("Could not download that agreement copy. Please try again.");
+    }
+  };
 
   const [packetBusy, setPacketBusy] = useState(false);
   const downloadPacket = async () => {
@@ -103,6 +129,14 @@ export function FddSentDateField({ candidateDbId, fallbackDate, onMirror, onComp
     setValue(toDateInput(data?.fdd_sent_at ?? null) || (fallbackDate ?? ""));
     onCompletionChange?.(fddPortalUnlocked(2, data?.fdd_sent_at ?? null, (sentEvents ?? []).map((event) => event.event)));
     setLoading(false);
+    // Finished agreement copies load on their own, so a problem here never hides the FDD record.
+    const [{ data: sentCopies, error: copiesError }, { data: draft }] = await Promise.all([
+      supabase.from("fa_deliveries").select("id,status,geographic_area,file_name,file_sha256,bucket_path,recipient_email,sent_at,created_at,error_message").eq("candidate_id", candidateDbId).order("created_at", { ascending: false }).limit(20),
+      supabase.from("fa_packets").select("geographic_area").eq("candidate_id", candidateDbId).neq("status", "cancelled").maybeSingle(),
+    ]);
+    setCopyError(!!copiesError);
+    setCopies((sentCopies ?? []) as FinishedCopy[]);
+    setArea((current) => current || sentCopies?.[0]?.geographic_area || draft?.geographic_area || "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [candidateDbId]);
 
@@ -112,8 +146,21 @@ export function FddSentDateField({ candidateDbId, fallbackDate, onMirror, onComp
     setEmailBusy(true);
     try {
       const sendId = crypto.randomUUID();
+      let faDeliveryId: string | undefined;
+      if (withAgreement) {
+        // Build the finished agreement first. If this fails, nothing is emailed.
+        const { data: prepared, error: prepareError } = await supabase.functions.invoke("fa-staff", {
+          body: { action: "prepare_finished_copy", candidate_id: candidateDbId, geographic_area: area.trim() },
+        });
+        if (prepareError) {
+          const details = await prepareError.context?.json?.().catch(() => null);
+          throw new Error(details?.error ?? "The finished agreement could not be prepared. Nothing was sent.");
+        }
+        faDeliveryId = prepared?.delivery?.id;
+        if (!faDeliveryId) throw new Error("The finished agreement could not be prepared. Nothing was sent.");
+      }
       const { data, error } = await supabase.functions.invoke("send-transactional-email", {
-        body: { templateName: "fdd-delivery", fddRequest: { candidateId: candidateDbId, sendId } },
+        body: { templateName: "fdd-delivery", fddRequest: { candidateId: candidateDbId, sendId, ...(faDeliveryId ? { faDeliveryId } : {}) } },
       });
       if (error) {
         const details = await error.context?.json?.().catch(() => null);
@@ -127,9 +174,9 @@ export function FddSentDateField({ candidateDbId, fallbackDate, onMirror, onComp
         const { data: send, error: statusError } = await supabase.from("fdd_email_sends").select("status,error_message").eq("id", sendId).maybeSingle();
         if (statusError) throw statusError;
         if (send?.status === "sent") {
-          setSendStatus("FDD email sent");
+          setSendStatus(faDeliveryId ? "FDD and finished agreement sent" : "FDD email sent");
           await load();
-          toast.success("FDD email sent. The date and version are saved.");
+          toast.success(faDeliveryId ? "FDD and finished agreement sent. The dates and versions are saved." : "FDD email sent. The date and version are saved.");
           return;
         }
         if (send?.status === "failed" || send?.status === "suppressed") throw new Error(send.error_message ?? "The FDD email could not be sent. No sent date was added.");
@@ -137,6 +184,7 @@ export function FddSentDateField({ candidateDbId, fallbackDate, onMirror, onComp
       setSendStatus("Still queued. Reopen this card to check the sent date.");
     } catch (e) {
       setSendStatus("FDD email was not confirmed sent");
+      void load();
       toast.error(e instanceof Error ? e.message : "Could not send the FDD.");
     } finally { setEmailBusy(false); }
   };
@@ -166,9 +214,52 @@ export function FddSentDateField({ candidateDbId, fallbackDate, onMirror, onComp
 
   return (
     <div className="mt-3 rounded-md p-3" style={{ backgroundColor: "#f7faff", border: "1px solid #dee2e6" }}>
+      <div className="mb-3">
+        <Label htmlFor={`fa-area-${candidateDbId}`} className="text-xs" style={{ color: "#07142f" }}>Franchise Agreement: Exhibit A Geographic Area</Label>
+        <Textarea
+          id={`fa-area-${candidateDbId}`}
+          rows={3}
+          maxLength={AREA_MAX}
+          value={area}
+          disabled={emailBusy}
+          onChange={(e) => setArea(e.target.value)}
+          placeholder="Example: Travis County, Texas"
+          className="mt-1 text-sm"
+        />
+        <div className="text-[11px] mt-1" style={{ color: "#8893a7" }}>
+          This text is printed on Exhibit A. The prospect gets the finished agreement in the same email as the FDD.
+          They must have it for at least 7 days before signing.
+        </div>
+        {!withAgreement && (
+          <div className="text-[11px] mt-1 font-semibold" style={{ color: "#b45309" }}>No Geographic Area typed. Only the FDD will be emailed, and the 7-day agreement clock will not start.</div>
+        )}
+        {withAgreement && lastSentCopy && lastSentCopy.geographic_area !== area.trim() && (
+          <div className="text-[11px] mt-1 font-semibold" style={{ color: "#b45309" }}>The area is different from the copy already sent. Sending again gives the prospect a new finished agreement, and the 7 days start over.</div>
+        )}
+        {copyError && <div className="text-[11px] mt-1 font-semibold" style={{ color: "#b45309" }}>Couldn’t load the finished agreement records. Reopen this card to try again.</div>}
+        {lastSentCopy && (
+          <div className="text-[11px] mt-1" style={{ color: "#526078" }}>
+            Finished agreement sent {new Date(lastSentCopy.sent_at ?? lastSentCopy.created_at).toLocaleString("en-US")}{lastSentCopy.recipient_email ? ` to ${lastSentCopy.recipient_email}` : ""} · fingerprint {shortFingerprint(lastSentCopy.file_sha256)}{" "}
+            <button type="button" className="underline font-semibold" onClick={() => void downloadCopy(lastSentCopy)}>Download this copy</button>
+          </div>
+        )}
+        {copies.length > 0 && (
+          <details className="mt-1 text-[11px]" style={{ color: "#526078" }}>
+            <summary className="cursor-pointer font-semibold">Finished agreement copies ({copies.length})</summary>
+            <ul className="mt-1 space-y-1 pl-4 list-disc">
+              {copies.map((c) => (
+                <li key={c.id}>
+                  {COPY_STATUS[c.status] ?? c.status} · {new Date(c.sent_at ?? c.created_at).toLocaleString("en-US")} · fingerprint {shortFingerprint(c.file_sha256)} · Area: {c.geographic_area}{c.status === "failed" && c.error_message ? ` · ${c.error_message}` : ""}{" "}
+                  <button type="button" className="underline" onClick={() => void downloadCopy(c)}>Download</button>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </div>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <Button size="sm" disabled={loading || saving || emailBusy} onClick={() => void emailFdd()} className="bg-portal-red text-portal-red-foreground hover:bg-portal-red/90">
-          {emailBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mail className="h-4 w-4" />} {emailBusy ? "Sending…" : "Email FDD"}
+          {emailBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mail className="h-4 w-4" />} {emailBusy ? "Sending…" : withAgreement ? "Email FDD and finished agreement" : "Email FDD"}
         </Button>
         {sendStatus && <span role="status" className="text-xs text-muted-foreground">{sendStatus}</span>}
       </div>

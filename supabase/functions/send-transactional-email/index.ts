@@ -133,7 +133,7 @@ Deno.serve(async (req) => {
 
   let fddSendId: string | null = null
   if (templateName === 'fdd-delivery') {
-    const input = z.object({ candidateId: z.string().uuid(), sendId: z.string().uuid() }).strict().safeParse(fddRequest)
+    const input = z.object({ candidateId: z.string().uuid(), sendId: z.string().uuid(), faDeliveryId: z.string().uuid().optional() }).strict().safeParse(fddRequest)
     const auth = req.headers.get('Authorization') ?? ''
     const { data: caller, error: authError } = await supabase.auth.getUser(auth.replace(/^Bearer /, ''))
     if (authError || !caller.user) return new Response(JSON.stringify({ error: 'Please sign in again.' }), { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
@@ -154,13 +154,29 @@ Deno.serve(async (req) => {
     if (!file?.fdd_issuance_date || !file.file_sha256) return new Response(JSON.stringify({ error: 'Upload an FDD with its issuance date first.' }), { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
     const { data: signed, error: downloadError } = await supabase.storage.from('portal_files').createSignedUrl(file.bucket_path, 7 * 86400, { download: file.file_name })
     if (downloadError || !signed) return new Response(JSON.stringify({ error: 'Could not prepare the FDD link.' }), { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+    // Optional: the finished franchise agreement (Exhibit A filled in) goes in the same email.
+    let agreement: { id: string; url: string; fileName: string } | null = null
+    if (input.data.faDeliveryId) {
+      const { data: copy } = await supabase.from('fa_deliveries').select('id,candidate_id,status,bucket_path,file_name').eq('id', input.data.faDeliveryId).maybeSingle()
+      if (!copy || copy.candidate_id !== input.data.candidateId || !['prepared', 'failed'].includes(copy.status)) return new Response(JSON.stringify({ error: 'The finished agreement copy is not ready. Nothing was sent. Please try again.' }), { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+      const { data: faSigned, error: faError } = await supabase.storage.from('franchise-agreements').createSignedUrl(copy.bucket_path, 7 * 86400, { download: copy.file_name })
+      if (faError || !faSigned) return new Response(JSON.stringify({ error: 'Could not prepare the agreement link. Nothing was sent.' }), { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+      agreement = { id: copy.id, url: faSigned.signedUrl, fileName: copy.file_name }
+    }
     fddSendId = input.data.sendId
     messageId = fddSendId
     idempotencyKey = `fdd-delivery-${fddSendId}`
     effectiveRecipient = targetEmail
-    templateData = { firstName: candidate.first_name, fileName: file.file_name, issuanceDate: new Date(file.fdd_issuance_date + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' }), downloadUrl: signed.signedUrl }
+    templateData = { firstName: candidate.first_name, fileName: file.file_name, issuanceDate: new Date(file.fdd_issuance_date + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' }), downloadUrl: signed.signedUrl, ...(agreement ? { agreementUrl: agreement.url, agreementFileName: agreement.fileName } : {}) }
     const { error: saveError } = await supabase.from('fdd_email_sends').insert({ id: fddSendId, candidate_id: input.data.candidateId, fdd_file_id: file.id, recipient_email: targetEmail, actor_id: caller.user.id, actor_email: caller.user.email, file_name: file.file_name, issuance_date: file.fdd_issuance_date, file_sha256: file.file_sha256 })
     if (saveError) return new Response(JSON.stringify({ error: 'Could not save the FDD send request. Please try again.' }), { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+    if (agreement) {
+      const { data: linked, error: linkError } = await supabase.from('fa_deliveries').update({ fdd_send_id: fddSendId, status: 'queued', recipient_email: targetEmail, error_message: null }).eq('id', agreement.id).in('status', ['prepared', 'failed']).select('id').maybeSingle()
+      if (linkError || !linked) {
+        await supabase.from('fdd_email_sends').update({ status: 'failed', error_message: 'The agreement copy could not be linked. Nothing was sent.' }).eq('id', fddSendId)
+        return new Response(JSON.stringify({ error: 'Could not save the agreement send record. Nothing was sent. Please try again.' }), { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+      }
+    }
   }
 
   if (templateName.startsWith('portal-')) {

@@ -1997,6 +1997,92 @@ export type Database = {
         }
         Relationships: []
       }
+      fa_deliveries: {
+        Row: {
+          bucket_path: string
+          candidate_id: string
+          created_at: string
+          error_message: string | null
+          fdd_send_id: string | null
+          file_name: string
+          file_sha256: string
+          geographic_area: string
+          id: string
+          page_count: number
+          prepared_by: string | null
+          prepared_by_email: string | null
+          recipient_email: string | null
+          sent_at: string | null
+          size_bytes: number | null
+          status: string
+          template_id: string
+          template_sha256: string
+        }
+        ComputedFields: never
+        Insert: {
+          bucket_path: string
+          candidate_id: string
+          created_at?: string
+          error_message?: string | null
+          fdd_send_id?: string | null
+          file_name: string
+          file_sha256: string
+          geographic_area: string
+          id?: string
+          page_count: number
+          prepared_by?: string | null
+          prepared_by_email?: string | null
+          recipient_email?: string | null
+          sent_at?: string | null
+          size_bytes?: number | null
+          status?: string
+          template_id: string
+          template_sha256: string
+        }
+        Update: {
+          bucket_path?: string
+          candidate_id?: string
+          created_at?: string
+          error_message?: string | null
+          fdd_send_id?: string | null
+          file_name?: string
+          file_sha256?: string
+          geographic_area?: string
+          id?: string
+          page_count?: number
+          prepared_by?: string | null
+          prepared_by_email?: string | null
+          recipient_email?: string | null
+          sent_at?: string | null
+          size_bytes?: number | null
+          status?: string
+          template_id?: string
+          template_sha256?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fa_deliveries_candidate_id_fkey"
+            columns: ["candidate_id"]
+            isOneToOne: false
+            referencedRelation: "candidates"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fa_deliveries_fdd_send_id_fkey"
+            columns: ["fdd_send_id"]
+            isOneToOne: false
+            referencedRelation: "fdd_email_sends"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fa_deliveries_template_id_fkey"
+            columns: ["template_id"]
+            isOneToOne: false
+            referencedRelation: "fa_templates"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       fa_events: {
         Row: {
           actor_email: string | null

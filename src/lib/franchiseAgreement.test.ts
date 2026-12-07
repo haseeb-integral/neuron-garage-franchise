@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agreementEarliestSigningDay, agreementWaitOver, canCancel, finishedCopyBlocker, inviteNote, isEditable, sendBlockers, spouseContact } from "./franchiseAgreement";
+import { signingClosedNote, agreementEarliestSigningDay, agreementWaitOver, canCancel, finishedCopyBlocker, inviteNote, isEditable, sendBlockers, spouseContact } from "./franchiseAgreement";
 
 describe("franchise agreement staff rules", () => {
   it("cannot be sent without a version, a Geographic Area, and a candidate email", () => {
@@ -94,5 +94,23 @@ describe("staff note about a signing link", () => {
     expect(inviteNote({ invite_status: "blocked", invite_sent_at: "2026-12-10T12:00:00Z", token_expires_at: "2026-12-24T12:00:00Z" }, now)).toMatch(/blocked/);
     expect(inviteNote({ invite_status: "sent", invite_sent_at: "2026-12-01T12:00:00Z", token_expires_at: "2026-12-15T12:00:00Z" }, now)).toMatch(/expired/);
     expect(inviteNote({ invite_status: "sent", invite_sent_at: "2026-12-10T12:00:00Z", token_expires_at: "2026-12-24T12:00:00Z" }, now)).toMatch(/^Link emailed/);
+  });
+});
+
+describe("prospect signing-closed message", () => {
+  it("says nothing when both waits are over", () => {
+    expect(signingClosedNote({ fdd: { ok: true, earliest: "2026-12-01" }, agreement: { ok: true, earliest: "2026-12-05" } })).toBeNull();
+  });
+  it("shows the later of the two days, never the 7-day wording", () => {
+    const fddLater = signingClosedNote({ fdd: { ok: false, earliest: "2026-12-20" }, agreement: { ok: false, earliest: "2026-12-14" } });
+    expect(fddLater).toContain("December 20, 2026");
+    expect(fddLater).not.toContain("December 14, 2026");
+    const agreementLater = signingClosedNote({ fdd: { ok: true, earliest: "2026-12-01" }, agreement: { ok: false, earliest: "2026-12-14" } });
+    expect(agreementLater).toContain("December 14, 2026");
+    expect(agreementLater).not.toMatch(/7 days/);
+  });
+  it("asks the prospect to contact us when a date is missing", () => {
+    expect(signingClosedNote({ fdd: { ok: false, earliest: null }, agreement: { ok: false, earliest: "2026-12-14" } })).toContain("when you received the FDD");
+    expect(signingClosedNote({ fdd: { ok: true, earliest: "2026-12-01" }, agreement: { ok: false, earliest: "" } })).toContain("has not been emailed");
   });
 });

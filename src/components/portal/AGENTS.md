@@ -1,0 +1,1 @@
+- Prospect-facing signing help (contact box, word meanings, signature note) lives in src/components/portal/AgreementSigningHelp.tsx and the signing-closed message comes only from signingClosedNote(), so the portal page and the private link page never drift and a prospect sees one date (the later wait), not each wait's wording.

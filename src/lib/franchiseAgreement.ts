@@ -142,3 +142,16 @@ export function copyNote(s: { copy_status?: string | null; copy_sent_at?: string
   if (s.copy_status !== "sent") return "email could not be sent. Try \u201cEmail the signed copy again\u201d.";
   return `signed copy emailed ${new Date(s.copy_sent_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
 }
+
+export interface SigningGates { fdd: { ok: boolean; earliest: string | null }; agreement: { ok: boolean; earliest: string | null } }
+/**
+ * The one calm message a prospect sees while signing is closed. Display only: the server decides.
+ * Shows the later of the two waiting days, so a prospect never sees a day that the other wait still blocks.
+ */
+export function signingClosedNote(gates: SigningGates): string | null {
+  if (gates.fdd.ok && gates.agreement.ok) return null;
+  if (!gates.fdd.ok && !gates.fdd.earliest) return "Signing is not open yet. We do not have a record of when you received the FDD. Please contact us so we can fix this.";
+  if (!gates.agreement.ok && !gates.agreement.earliest) return "Signing is not open yet. Your finished agreement has not been emailed to you yet. Please contact us.";
+  const day = [gates.fdd.earliest, gates.agreement.earliest].filter((d): d is string => !!d).sort().pop();
+  return `Signing is not open yet, and that is okay. The law gives you time to read everything first. You can sign on or after ${formatAgreementDay(day)}. Until then, you can read and download your agreement on this page.`;
+}

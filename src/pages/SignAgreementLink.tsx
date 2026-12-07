@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { AgreementViewer } from "@/components/portal/AgreementViewer";
 import { ConsentCard } from "@/components/portal/AgreementConsentCard";
+import { SignatureNote, SigningHelpBox, SigningWords } from "@/components/portal/AgreementSigningHelp";
 import { ESIGN_CONSENT_FULL_TEXT, ESIGN_CONSENT_VERSION } from "@/lib/portalForms/esign";
 import logo from "@/assets/neuron-garage-logo.png";
 import { typedNameMatches, type FaComponent } from "../../supabase/functions/_shared/faSigning";
@@ -105,8 +106,10 @@ export default function SignAgreementLink() {
                 {d.franchisee_person} is signing a Neuron Garage Franchise Agreement{d.llc_name ? ` for ${d.llc_name}` : ""}.{" "}
                 {owner ? "As an owner, you are asked to sign the Personal Guaranty (Exhibit D)." : `As the spouse or domestic partner of ${d.spouse_of_name}, you are asked to sign the Spouse or Partner Consent (Exhibit B).`}
               </p>
-              <p className="text-sm text-muted-foreground">You can read, zoom, and download the full agreement before you sign. This link is only for you{d.expires_at ? ` and stops working on ${day(d.expires_at)}` : ""}. Questions? {CONTACT}.</p>
+              <p className="text-sm">We will take this one step at a time. You can read, zoom, and download the full agreement before you sign. If anything is unclear, please pause and ask us. You do not have to sign until your questions are answered.</p>
+              <p className="text-sm text-muted-foreground">This link is only for you{d.expires_at ? ` and stops working on ${day(d.expires_at)}` : ""}. If it stops working, we can send you a new one.</p>
             </div>
+            <SigningHelpBox />
 
             {owner && d.signer?.partnered === null && <OwnerPartnerQuestion busy={busy} onAnswer={(a) => act({ action: "answer_partner", ...a })} />}
 
@@ -122,6 +125,8 @@ export default function SignAgreementLink() {
                         jump={jump} onReady={setViewerReady} onRetry={() => q.refetch()} />
                     : <p role="alert" className="rounded-md border border-destructive p-4 text-sm">The agreement file is not ready. Please contact us.</p>}
                 </div>
+                <div className="space-y-3">
+                <SignatureNote name={d.signer?.name ?? ""} />
                 <ol className="space-y-3" aria-label="Places to sign">
                   {d.required.map((c) => (
                     <LinkSignItem key={c} component={c} view={d} busy={busy} viewerReady={viewerReady}
@@ -129,6 +134,8 @@ export default function SignAgreementLink() {
                       onSign={(typed, printed) => act({ action: "sign", component: c, typed_name: typed, printed_name: printed }, "Signed")} />
                   ))}
                 </ol>
+                <SigningWords />
+                </div>
               </div>
             )}
           </>
@@ -186,14 +193,18 @@ function LinkSignItem({ component, view, busy, viewerReady, onJump, onSign }: {
     <li data-testid={`link-item-${component}`} className={`rounded-xl border-2 p-4 space-y-3 ${signature ? "border-success bg-success/10" : "border-border bg-card"}`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <h2 className="font-bold text-portal-navy">{component === "exhibit_b" ? "Exhibit B: Spouse or Partner Consent" : "Exhibit D: Personal Guaranty"}</h2>
-        <Button variant="outline" size="sm" disabled={!viewerReady} onClick={onJump}>Jump to this page</Button>
+        <Button variant="outline" size="sm" disabled={!viewerReady} onClick={onJump}>Show me this page in the agreement</Button>
       </div>
       {component === "exhibit_d" && <>
-        <p className="text-sm">Sign as yourself. Do not add the LLC name or a title.</p>
+        <div className="text-sm space-y-1">
+          <p><span className="font-semibold">What this is: </span>This is a personal promise connected to the LLC's agreement. It is important.</p>
+          <p><span className="font-semibold">What to check: </span>Please read Exhibit D carefully. Ask us or your legal adviser about anything you do not understand. Sign as yourself. Do not add the LLC name or a title.</p>
+        </div>
         <p className="text-sm rounded-md bg-muted px-3 py-2">You personally guarantee the agreement for <span className="font-semibold">{view.llc_name}, a(n) {view.llc_state} limited liability company</span>. Please read Exhibit D in full before you sign.</p>
       </>}
       {component === "exhibit_b" && spouse && (
         <div className="text-sm space-y-1">
+          <p><span className="font-semibold">What this is: </span>This is your consent, as the spouse or domestic partner, to the Franchise Agreement being signed.</p>
           <p>By signing, you state that:</p>
           <ol className="list-decimal pl-5 space-y-1">
             <li>You have read and understand the Neuron Garage Franchise Agreement and the Franchise Disclosure Document.</li>
@@ -206,11 +217,11 @@ function LinkSignItem({ component, view, busy, viewerReady, onJump, onSign }: {
       {component === "exhibit_b" && !spouse && <p className="text-sm">You told us you are not married and do not have a domestic partner. By signing here, you state that you are not married and do not have a legal spouse or domestic partner.</p>}
 
       {signature ? (
-        <p className="flex items-center gap-2 text-sm font-semibold text-success"><Check className="h-4 w-4" /> Signed · {signedWhen(signature.signed_at)}</p>
+        <p className="flex items-center gap-2 text-sm font-semibold text-success"><Check className="h-4 w-4" /> Done. This item is signed · {signedWhen(signature.signed_at)}</p>
       ) : (
         <div className="space-y-2">
           <div>
-            <Label htmlFor={id}>Type your full legal name to sign</Label>
+            <Label htmlFor={id}>Type your full legal name here to sign</Label>
             <Input id={id} className="h-12 text-lg font-serif italic" value={typed} disabled={!viewerReady} autoComplete="off" onChange={(e) => setTyped(e.target.value)} />
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
@@ -219,7 +230,7 @@ function LinkSignItem({ component, view, busy, viewerReady, onJump, onSign }: {
           </div>
           {typed && !nameOk && <p className="text-xs text-muted-foreground">Your typed name and printed name should match {name}. If your name is spelled wrong here, please contact us.</p>}
           <Button disabled={!viewerReady || !nameOk || busy} className="bg-portal-navy text-portal-navy-foreground hover:bg-portal-navy/90" onClick={() => onSign(typed.trim(), printed.trim())}>
-            {busy && <Loader2 className="h-4 w-4 animate-spin" />} Sign this item
+            {busy && <Loader2 className="h-4 w-4 animate-spin" />} {component === "exhibit_b" ? "Sign Exhibit B" : "Sign Exhibit D"}
           </Button>
         </div>
       )}

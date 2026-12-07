@@ -16,6 +16,9 @@ const SENDER_DOMAIN = "notify.neurongaragefranchise.com"
 // When display_from_root is enabled, this can be the root domain for cleaner branding,
 // even though actual sending uses the subdomain above.
 const FROM_DOMAIN = "neurongaragefranchise.com"
+// FTC Franchise Rule backup: every FDD / finished-agreement email also sends a records copy to this
+// outside (Google) mailbox, so the receipt time is held by a third party the app cannot edit.
+const RECORDS_EMAIL = "records@neurongarage.com"
 
 function redactEmail(email: string | null | undefined): string {
   if (!email) return '***'
@@ -136,6 +139,7 @@ Deno.serve(async (req) => {
   const supabase = createClient(supabaseUrl, supabaseServiceKey)
 
   let fddSendId: string | null = null
+  let recordsProof: Record<string, string | null> | null = null
   if (templateName === 'fdd-delivery') {
     const input = z.object({ candidateId: z.string().uuid(), sendId: z.string().uuid(), faDeliveryId: z.string().uuid().optional() }).strict().safeParse(fddRequest)
     const auth = req.headers.get('Authorization') ?? ''
@@ -147,7 +151,7 @@ Deno.serve(async (req) => {
     const { data: existing } = await supabase.from('fdd_email_sends').select('candidate_id,status').eq('id', input.data.sendId).maybeSingle()
     if (existing) return new Response(JSON.stringify(existing.candidate_id === input.data.candidateId ? { success: existing.status === 'sent' || existing.status === 'queued', status: existing.status } : { error: 'Request does not match.' }), { status: existing.candidate_id === input.data.candidateId ? 200 : 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
     const { data: link } = await supabase.from('candidate_portal_users').select('user_id').eq('candidate_id', input.data.candidateId).maybeSingle()
-    const { data: candidate } = await supabase.from('candidates').select('first_name,email').eq('id', input.data.candidateId).maybeSingle()
+    const { data: candidate } = await supabase.from('candidates').select('first_name,last_name,email').eq('id', input.data.candidateId).maybeSingle()
     if (!link || !candidate) return new Response(JSON.stringify({ error: 'Invite this prospect to the portal first.' }), { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
     const { data: account } = await supabase.auth.admin.getUserById(link.user_id)
     const { data: targetStaff, error: targetError } = await supabase.rpc('is_staff', { _user_id: link.user_id })
@@ -159,19 +163,26 @@ Deno.serve(async (req) => {
     const { data: signed, error: downloadError } = await supabase.storage.from('portal_files').createSignedUrl(file.bucket_path, 7 * 86400, { download: file.file_name })
     if (downloadError || !signed) return new Response(JSON.stringify({ error: 'Could not prepare the FDD link.' }), { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
     // Optional: the finished franchise agreement (Exhibit A filled in) goes in the same email.
-    let agreement: { id: string; url: string; fileName: string } | null = null
+    let agreement: { id: string; url: string; fileName: string; sha256: string; area: string } | null = null
     if (input.data.faDeliveryId) {
-      const { data: copy } = await supabase.from('fa_deliveries').select('id,candidate_id,status,bucket_path,file_name').eq('id', input.data.faDeliveryId).maybeSingle()
+      const { data: copy } = await supabase.from('fa_deliveries').select('id,candidate_id,status,bucket_path,file_name,file_sha256,geographic_area').eq('id', input.data.faDeliveryId).maybeSingle()
       if (!copy || copy.candidate_id !== input.data.candidateId || !['prepared', 'failed'].includes(copy.status)) return new Response(JSON.stringify({ error: 'The finished agreement copy is not ready. Nothing was sent. Please try again.' }), { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
       const { data: faSigned, error: faError } = await supabase.storage.from('franchise-agreements').createSignedUrl(copy.bucket_path, 7 * 86400, { download: copy.file_name })
       if (faError || !faSigned) return new Response(JSON.stringify({ error: 'Could not prepare the agreement link. Nothing was sent.' }), { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
-      agreement = { id: copy.id, url: faSigned.signedUrl, fileName: copy.file_name }
+      agreement = { id: copy.id, url: faSigned.signedUrl, fileName: copy.file_name, sha256: copy.file_sha256, area: copy.geographic_area }
     }
     fddSendId = input.data.sendId
     messageId = fddSendId
     idempotencyKey = `fdd-delivery-${fddSendId}`
     effectiveRecipient = targetEmail
     templateData = { firstName: candidate.first_name, fileName: file.file_name, issuanceDate: new Date(file.fdd_issuance_date + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' }), downloadUrl: signed.signedUrl, ...(agreement ? { agreementUrl: agreement.url, agreementFileName: agreement.fileName } : {}) }
+    recordsProof = {
+      prospectName: [candidate.first_name, candidate.last_name].filter(Boolean).join(' ') || null,
+      prospectEmail: targetEmail, sendId: fddSendId, sentBy: caller.user.email ?? null,
+      requestedAt: new Date().toLocaleString('en-US', { timeZone: 'America/Denver', dateStyle: 'long', timeStyle: 'long' }),
+      fddFileName: file.file_name, fddIssuanceDate: templateData.issuanceDate, fddSha256: file.file_sha256,
+      agreementFileName: agreement?.fileName ?? null, agreementSha256: agreement?.sha256 ?? null, geographicArea: agreement?.area ?? null,
+    }
     const { error: saveError } = await supabase.from('fdd_email_sends').insert({ id: fddSendId, candidate_id: input.data.candidateId, fdd_file_id: file.id, recipient_email: targetEmail, actor_id: caller.user.id, actor_email: caller.user.email, file_name: file.file_name, issuance_date: file.fdd_issuance_date, file_sha256: file.file_sha256 })
     if (saveError) return new Response(JSON.stringify({ error: 'Could not save the FDD send request. Please try again.' }), { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
     if (agreement) {
@@ -515,6 +526,41 @@ Deno.serve(async (req) => {
   }
 
   console.log('Transactional email enqueued', { templateName, recipient_redacted: redactEmail(effectiveRecipient) })
+
+  // Records copy of the FDD / agreement email. It must never block or fail the prospect's email,
+  // so every problem here is only logged.
+  if (fddSendId && recordsProof) {
+    const copyId = crypto.randomUUID()
+    const logCopy = (status: string, error_message?: string) => supabase.from('email_send_log').insert({
+      message_id: copyId, template_name: 'fdd-records-copy', recipient_email: RECORDS_EMAIL, status, ...(error_message ? { error_message } : {}),
+    })
+    try {
+      const { data: blocked } = await supabase.from('suppressed_emails').select('id').eq('email', RECORDS_EMAIL).maybeSingle()
+      let { data: token } = await supabase.from('email_unsubscribe_tokens').select('token, used_at').eq('email', RECORDS_EMAIL).maybeSingle()
+      if (!token) {
+        await supabase.from('email_unsubscribe_tokens').upsert({ token: generateToken(), email: RECORDS_EMAIL }, { onConflict: 'email', ignoreDuplicates: true })
+        token = (await supabase.from('email_unsubscribe_tokens').select('token, used_at').eq('email', RECORDS_EMAIL).maybeSingle()).data
+      }
+      if (blocked || !token || token.used_at) {
+        await logCopy('suppressed', 'Records mailbox is unsubscribed or blocked; no records copy was sent')
+      } else {
+        const copyData = { ...templateData, records: recordsProof }
+        const copyHtml = await renderAsync(React.createElement(template.component, copyData))
+        const copyText = await renderAsync(React.createElement(template.component, copyData), { plainText: true })
+        await logCopy('pending')
+        const { error: copyError } = await supabase.rpc('enqueue_email', { queue_name: 'transactional_emails', payload: {
+          message_id: copyId, to: RECORDS_EMAIL, from: `${SITE_NAME} <noreply@${FROM_DOMAIN}>`, sender_domain: SENDER_DOMAIN,
+          subject: `[Records copy] ${resolvedSubject} - ${recordsProof.prospectName ?? ''} <${recordsProof.prospectEmail}>`,
+          html: copyHtml, text: copyText, purpose: 'transactional', label: 'fdd-records-copy',
+          idempotency_key: `fdd-records-copy-${fddSendId}`, unsubscribe_token: token.token, queued_at: new Date().toISOString(),
+        } })
+        if (copyError) { console.error('Records copy enqueue failed', { code: copyError.code }); await logCopy('failed', 'Failed to enqueue records copy') }
+      }
+    } catch (e) {
+      console.error('Records copy failed', { message: e instanceof Error ? e.message : String(e) })
+      await logCopy('failed', 'Records copy could not be prepared').then(() => {}, () => {})
+    }
+  }
 
   return new Response(
     JSON.stringify({ success: true, queued: true, messageId }),

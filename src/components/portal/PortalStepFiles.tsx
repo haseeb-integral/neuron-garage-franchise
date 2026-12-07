@@ -137,12 +137,8 @@ export function PortalStepFiles({ stepNum, candidateId, files, uploads, onUpload
                 {agreementBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />} Download your franchise agreement
               </Button>
               <p className="text-xs text-muted-foreground">
-                This is your finished agreement, with your Geographic Area filled in on Exhibit A. We emailed it to you on {formatAgreementDay(agreementSentDay(agreement.sent_at))}.{" "}
-                {agreement.wait_over
-                  ? "You have now had it for 7 days."
-                  : agreement.wait_overridden
-                  ? "Neuron Garage has opened signing for you."
-                  : `You need to have it for 7 days before signing, so the earliest signing day is ${formatAgreementDay(agreement.earliest_signing_date)}.`}
+                This is your finished agreement, with your Geographic Area filled in on Exhibit A. We emailed it to you on {formatAgreementDay(agreementSentDay(agreement.sent_at))}.
+                {agreement.wait_overridden && !agreement.wait_over ? " Neuron Garage has opened signing for you." : ""}
               </p>
             </div>
           )}

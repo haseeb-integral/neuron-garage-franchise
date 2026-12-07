@@ -1,5 +1,5 @@
 import type { Answers, FormField, FormSection, PortalFormDef } from "./types";
-import { RFC_FORM, RFC_V3_FORM } from "./rfc";
+import { RFC_FORM, RFC_V3_FORM, RFC_V4_FORM } from "./rfc";
 import { BGCF_FORM } from "./bgcf";
 import { ITEM23_FORM } from "./item23";
 import { FACILITY_FORM } from "./facility";
@@ -10,14 +10,14 @@ export const PORTAL_FORMS: PortalFormDef[] = [RFC_FORM, BGCF_FORM, ITEM23_FORM, 
 export const getPortalForm = (key: string) => PORTAL_FORMS.find((f) => f.key === key);
 /** Old signed RFCs retain the questions they actually answered. */
 export const submissionForm = (form: PortalFormDef, version: string | null | undefined) =>
-  form.key !== "rfc" || version === form.version ? form : version === "3" ? RFC_V3_FORM : RFC_LEGACY_FORM;
+  form.key !== "rfc" || version === form.version ? form : version === "4" ? RFC_V4_FORM : version === "3" ? RFC_V3_FORM : RFC_LEGACY_FORM;
 export const formForItem = (step: number, itemKey: string) =>
   PORTAL_FORMS.find((f) => f.stepNum === step && f.itemKey === itemKey);
 
 const filled = (v: unknown) =>
   Array.isArray(v) ? v.length > 0 : typeof v === "boolean" ? v : v != null && String(v).trim() !== "";
 
-const isRequired = (f: FormField, a: Answers) => (f.requiredWhen ? f.requiredWhen(a) : !f.optional);
+export const isRequired = (f: FormField, a: Answers) => (f.requiredWhen ? f.requiredWhen(a) : !f.optional);
 
 export const isShown = (f: FormField, a: Answers) => !f.showWhen || f.showWhen(a);
 export const isEmail = (v: unknown) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(v ?? "").trim());

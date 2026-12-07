@@ -65,6 +65,15 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe("account-scoped access", () => {
+  it("keeps the staff page open when the same account's session event repeats", async () => {
+    mount();
+    emit("staff");
+    await screen.findByText("Staff content");
+    emit("staff");
+    expect(state()).toMatchObject({ user: "staff", role: "admin", checked: true });
+    expect(screen.getByText("Staff content")).toBeInTheDocument();
+  });
+
   it("hides staff pages immediately when staff switches to a prospect", async () => {
     mount();
     emit("staff");

@@ -14,7 +14,7 @@ function FddDelivery({ firstName, issuanceDate, fileName, downloadUrl, agreement
         <Button href={downloadUrl} style={{ backgroundColor: theme.red, color: theme.background, padding: '14px 24px', borderRadius: '6px' }}>Download your FDD</Button>
         {agreementUrl ? <>
           <Heading as="h2" style={{ fontSize: '20px', marginTop: '32px' }}>Your Franchise Agreement</Heading>
-          <Text>Here is your Neuron Garage Franchise Agreement with Exhibit A (your Geographic Area) filled in. Please read the full agreement. This is the agreement you will sign later. You must have it for at least 7 days before you can sign.</Text>
+          <Text>Here is your Neuron Garage Franchise Agreement with Exhibit A (your Geographic Area) filled in. Please read the full agreement. This is the agreement you will sign later.</Text>
           <Text>{agreementFileName}</Text>
           <Button href={agreementUrl} style={{ backgroundColor: theme.navy, color: theme.background, padding: '14px 24px', borderRadius: '6px' }}>Download your Franchise Agreement</Button>
         </> : null}

@@ -15,4 +15,10 @@ describe("RFC ZIP lookup", () => {
     expect(applyZipPlace(answers, "camp_zip", "78205", { city: "San Antonio", state: "TX" })).toEqual({ ...answers, camp_zip: "78205", camp_city: "San Antonio", camp_state: "TX" });
     expect(applyZipPlace(answers, "zip", "00000", null)).toEqual({ ...answers, zip: "00000" });
   });
+  it("still fills the state when the city was filled in while the lookup ran", () => {
+    const place = { city: "Telluride", state: "CO" };
+    const before = { city: undefined, state: undefined };
+    expect(applyZipPlace({ zip: "81435", city: "Mountain Village" }, "zip", "81435", place, before)).toEqual({ zip: "81435", city: "Mountain Village", state: "CO" });
+    expect(applyZipPlace({ zip: "81435", state: "UT" }, "zip", "81435", place, before)).toEqual({ zip: "81435", city: "Telluride", state: "UT" });
+  });
 });

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, ReactNode } from "react";
 import { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -33,6 +33,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [portalCandidateId, setPortalCandidateId] = useState<string | null>(null);
   const [accessChecked, setAccessChecked] = useState(false);
   const [loading, setLoading] = useState(true);
+  /** The account whose access was last confirmed. A repeat event for it keeps the page open. */
+  const verifiedUserId = useRef<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -43,13 +45,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const currentRequest = ++requestId;
       setSession(newSession);
       setUser(newSession?.user ?? null);
-      // Never combine the new session with the previous account's access.
-      setProfile(null);
-      setRole(null);
-      setPortalCandidateId(null);
-      setAccessChecked(!newSession?.user);
-      setLoading(false);
       const userId = newSession?.user.id;
+      // Returning to the browser tab or a token refresh repeats the event for the same account.
+      // Keep its confirmed access (and the open page) while access is checked again below.
+      const sameAccount = !!userId && verifiedUserId.current === userId;
+      if (!sameAccount) {
+        // Never combine the new session with the previous account's access.
+        verifiedUserId.current = null;
+        setProfile(null);
+        setRole(null);
+        setPortalCandidateId(null);
+        setAccessChecked(!newSession?.user);
+      }
+      setLoading(false);
       if (!userId) return;
 
       // Defer DB calls to avoid deadlock inside the auth callback.
@@ -69,6 +77,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setRole(nextRole === "admin" || nextRole === "manager" ? nextRole : null);
           setPortalCandidateId(portalResult.data?.candidate_id ?? null);
           setAccessChecked(true);
+          verifiedUserId.current = userId;
         } catch {
           // Leave protected pages hidden until access can be confirmed.
         }

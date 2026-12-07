@@ -36,6 +36,7 @@ export const SIGNAL_QUESTIONS: SignalQuestion[] = [
       { value: "yes", label: "Yes" },
       { value: "partly", label: "Partly" },
       { value: "no", label: "No", red: true },
+      { value: "na", label: "Not applicable" },
     ],
   },
   {

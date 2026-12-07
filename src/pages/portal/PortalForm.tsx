@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
-import { getPortalForm, isShown, missingRequired, formProgress, signatureMatches, submissionForm } from "@/lib/portalForms/logic";
+import { getPortalForm, isShown, isRequired, missingRequired, formProgress, signatureMatches, submissionForm } from "@/lib/portalForms/logic";
 import { applyZipPlace, lookupZip } from "@/lib/portalForms/zipLookup";
 import { formatFddIssuance } from "@/lib/portalForms/item23";
 import { buildPrefill, hiddenKnownKeys, type KnownProfile } from "@/lib/portalForms/prefill";
@@ -250,17 +250,21 @@ function SaveNote({ state, at }: { state: SaveState; at: Date | null }) {
 
 const widthCls = (w?: FormField["width"]) => (w === "half" ? "md:col-span-3" : w === "third" ? "md:col-span-2" : "md:col-span-6");
 
-function FieldInput({ f, value, onChange, idPrefix }: { f: FormField; value: unknown; onChange: (v: unknown) => void; idPrefix: string }) {
+/** Red star shown beside every question that must be answered. */
+const RequiredMark = () => <span className="text-destructive" aria-hidden="true" data-testid="required-mark"> *</span>;
+
+function FieldInput({ f, value, onChange, idPrefix, required }: { f: FormField; value: unknown; onChange: (v: unknown) => void; idPrefix: string; required: boolean }) {
   const id = `${idPrefix}-${f.key}`;
+  const star = required ? <RequiredMark /> : null;
   const label = (
     <label htmlFor={id} className="block text-sm font-medium mb-1.5">
-      {f.label}{f.optional && !f.requiredWhen ? <span className="text-muted-foreground font-normal"> (optional)</span> : null}
+      {f.label}{star}{f.optional && !f.requiredWhen ? <span className="text-muted-foreground font-normal"> (optional)</span> : null}
     </label>
   );
   if (f.type === "radio") {
     return (
       <fieldset className={widthCls(f.width)}>
-        <legend className="text-sm font-medium mb-2">{f.label}</legend>
+        <legend className="text-sm font-medium mb-2">{f.label}{star}</legend>
         <div className="flex flex-wrap gap-2">
           {f.options!.map((o) => (
             <button key={o} type="button" onClick={() => onChange(o)}
@@ -276,7 +280,7 @@ function FieldInput({ f, value, onChange, idPrefix }: { f: FormField; value: unk
     const arr = (value as string[] | undefined) ?? [];
     return (
       <fieldset className={widthCls(f.width)}>
-        <legend className="text-sm font-medium mb-2">{f.label}</legend>
+        <legend className="text-sm font-medium mb-2">{f.label}{star}</legend>
         <div className="space-y-2">
           {f.options!.map((o) => (
             <label key={o} className="flex items-start gap-2.5 text-sm cursor-pointer">
@@ -291,7 +295,7 @@ function FieldInput({ f, value, onChange, idPrefix }: { f: FormField; value: unk
     return (
       <div className={widthCls(f.width)}>
         {label}
-        <Select value={(value as string) || undefined} onValueChange={(v) => onChange(v)}>
+        <Select value={(value as string) ?? ""} onValueChange={(v) => { if (v) onChange(v); }}>
           <SelectTrigger id={id} className="h-11"><SelectValue placeholder="Select" /></SelectTrigger>
           <SelectContent className="max-h-72">
             {STATE_ABBRS.map((a) => <SelectItem key={a} value={a}>{a}</SelectItem>)}
@@ -303,7 +307,7 @@ function FieldInput({ f, value, onChange, idPrefix }: { f: FormField; value: unk
   if (f.type === "checkbox") {
     return (
       <label className={`flex items-start gap-2.5 text-sm cursor-pointer ${widthCls(f.width)}`}>
-        <Checkbox checked={!!value} onCheckedChange={(v) => onChange(!!v)} className="mt-0.5" /> {f.label}
+        <Checkbox checked={!!value} onCheckedChange={(v) => onChange(!!v)} className="mt-0.5" /> <span>{f.label}{star}</span>
       </label>
     );
   }
@@ -330,8 +334,8 @@ function SectionView({ form, index, answers, onChange, hidden }: { form: PortalF
     const prefix = field.key === "camp_zip" ? "camp_" : "";
     const city = latest.current[`${prefix}city`], state = latest.current[`${prefix}state`];
     void lookupZip(String(value ?? "")).then((place) => {
-      if (zipRequest.current[field.key] !== request || latest.current[field.key] !== value || latest.current[`${prefix}city`] !== city || latest.current[`${prefix}state`] !== state) return;
-      if (place) onChange(applyZipPlace(latest.current, field.key, value, place));
+      if (zipRequest.current[field.key] !== request || latest.current[field.key] !== value) return;
+      if (place) onChange(applyZipPlace(latest.current, field.key, value, place, { city, state }));
     });
   };
   const s = form.sections[index];
@@ -346,6 +350,7 @@ function SectionView({ form, index, answers, onChange, hidden }: { form: PortalF
   return (
     <section className="rounded-xl border p-5 space-y-5">
       <div>
+        <p className="text-xs text-muted-foreground mb-2"><span className="text-destructive">*</span> Required question</p>
         <h2 className="text-lg font-bold text-portal-navy">{s.title}</h2>
         {s.intro && <p className="text-sm text-muted-foreground mt-1">{s.intro}</p>}
       </div>
@@ -359,7 +364,7 @@ function SectionView({ form, index, answers, onChange, hidden }: { form: PortalF
       {s.fields && s.fields.some((f) => !hidden.has(f.key) && isShown(f, answers)) && (
         <div className="grid grid-cols-1 md:grid-cols-6 gap-4">
           {s.fields.filter((f) => !hidden.has(f.key) && isShown(f, answers)).map((f) => (
-            <FieldInput key={f.key} f={f} idPrefix={s.id} value={answers[f.key]} onChange={(v) => changeField(f, v)} />
+            <FieldInput key={f.key} f={f} idPrefix={s.id} required={isRequired(f, answers)} value={answers[f.key]} onChange={(v) => changeField(f, v)} />
           ))}
         </div>
       )}
@@ -379,7 +384,7 @@ function SectionView({ form, index, answers, onChange, hidden }: { form: PortalF
               </div>
               <div className="grid grid-cols-1 md:grid-cols-6 gap-4">
                 {rep.fields.filter((f) => !f.showWhen || f.showWhen(items[i] ?? {})).map((f) => (
-                  <FieldInput key={f.key} f={f} idPrefix={`${s.id}-${i}`} value={items[i]?.[f.key]} onChange={(v) => setItem(i, f.key, v)} />
+                  <FieldInput key={f.key} f={f} idPrefix={`${s.id}-${i}`} required={i < rep.requiredCount && !f.optional} value={items[i]?.[f.key]} onChange={(v) => setItem(i, f.key, v)} />
                 ))}
               </div>
             </div>

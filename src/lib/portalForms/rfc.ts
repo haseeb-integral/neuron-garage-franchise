@@ -6,7 +6,7 @@ export const hasSpouse = (a: Answers) => a.marital === "Married" || a.marital ==
 /** Request for Consideration — text word for word from the PDF (email line adapted for the web). */
 export const RFC_FORM: PortalFormDef = {
   key: "rfc",
-  version: "4",
+  version: "5",
   title: "Request for Consideration",
   stepNum: 1,
   itemKey: "rfc",
@@ -47,7 +47,7 @@ export const RFC_FORM: PortalFormDef = {
           showWhen: hasSpouse, requiredWhen: hasSpouse, differsFrom: "email",
           help: "If you move forward, your spouse or partner signs one page of the franchise agreement through their own private link.",
         },
-        { key: "partner_involved", label: "Will your spouse/partner be involved in the business?", type: "radio", options: ["Yes", "No", "Not applicable"] },
+        { key: "partner_involved", label: "Will your spouse or a partner be involved in the business?", type: "radio", options: ["Yes", "No", "Not applicable"] },
       ],
     },
     {
@@ -131,11 +131,21 @@ export const RFC_FORM: PortalFormDef = {
   },
 };
 
+/** Version 4 as it was signed: the older wording of the "involved in the business" question. */
+export const RFC_V4_FORM: PortalFormDef = {
+  ...RFC_FORM,
+  version: "4",
+  sections: RFC_FORM.sections.map((s) => s.id !== "partner" ? s : {
+    ...s,
+    fields: s.fields!.map((f) => f.key === "partner_involved" ? { ...f, label: "Will your spouse/partner be involved in the business?" } : f),
+  }),
+};
+
 /** Version 3 as it was signed: no spouse/partner email question, and the partner name was optional. */
 export const RFC_V3_FORM: PortalFormDef = {
-  ...RFC_FORM,
+  ...RFC_V4_FORM,
   version: "3",
-  sections: RFC_FORM.sections.map((s) => s.id !== "partner" ? s : {
+  sections: RFC_V4_FORM.sections.map((s) => s.id !== "partner" ? s : {
     ...s,
     fields: s.fields!.filter((f) => f.key !== "partner_email")
       .map((f) => f.key === "partner_name" ? { key: f.key, label: f.label, type: f.type, width: f.width, optional: true } : f),

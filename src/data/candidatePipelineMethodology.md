@@ -213,7 +213,7 @@ Steps with a live call (1, 2, 4, 5, 6) each ask four short questions. Answers ar
 |---|---|
 | Was the prospect on time for this call? | On time · **Late** · **No-show** |
 | Did the prospect reschedule this call? | Not rescheduled · Rescheduled once · **Rescheduled more than once** |
-| Was the prospect prepared (homework done)? | Yes · Partly · **No** |
+| Was the prospect prepared (homework done)? | Yes · Partly · **No** · Not applicable |
 | Was the spouse / partner engaged? | Yes · **No** · Not applicable |
 
 There is also a free-text signal notes box per step. Steps 3 and 7 do not have signal questions because there is no prospect call in them.

@@ -126,7 +126,7 @@ export function PortalStepFiles({ stepNum, candidateId, files, uploads, onUpload
             <Button size="sm" className="bg-portal-navy text-portal-navy-foreground hover:bg-portal-navy/90"
               disabled={!fddUnlocked}
               onClick={() => openFdd()}>
-              <Download className="h-3.5 w-3.5" /> Download latest FDD
+              <Download className="h-3.5 w-3.5" /> Download FDD
             </Button>
           )}
           {fdd && !fddUnlocked && <p className="text-xs text-muted-foreground">The FDD download opens after the Neuron Garage team emails your FDD.</p>}

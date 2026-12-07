@@ -95,7 +95,7 @@ export function PortalFilesDialog() {
           <section className="rounded-lg border p-4 space-y-2">
             <h3 className="text-sm font-semibold">Latest FDD</h3>
             <p className="text-xs text-muted-foreground">
-              Every prospect at Step 2 or later gets a "Download latest FDD" link. Uploading a new one replaces the link for everyone.
+              Every prospect at Step 2 or later gets a "Download FDD" link. Uploading a new one replaces the link for everyone.
             </p>
             {fdds[0] ? (
               <div className={`text-sm flex items-center gap-2 rounded-md px-2 py-1 ${

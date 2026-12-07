@@ -113,7 +113,7 @@ export default function SignAgreementLink() {
                 {d.franchisee_person} is signing a Neuron Garage Franchise Agreement{d.llc_name ? ` for ${d.llc_name}` : ""}.{" "}
                 {owner ? "As an owner, you are asked to sign the Personal Guaranty (Exhibit D)." : `As the spouse or domestic partner of ${d.spouse_of_name}, you are asked to sign the Spouse or Partner Consent (Exhibit B).`}
               </p>
-              <p className="text-sm">We will take this one step at a time. You can read, zoom, and download the full agreement before you sign. If anything is unclear, please pause and ask us. You do not have to sign until your questions are answered.</p>
+              <p className="text-sm">We will take this one step at a time. You can read, zoom, and download the full agreement before you sign. If anything is unclear, please pause. Talk to us or your legal advisor. You do not have to sign until your questions are answered.</p>
               <p className="text-sm text-muted-foreground">This link is only for you{d.expires_at ? ` and stops working on ${day(d.expires_at)}` : ""}. If it stops working, we can send you a new one.</p>
             </div>
             <SigningHelpBox />
@@ -208,7 +208,7 @@ function LinkSignItem({ component, view, busy, viewerReady, onJump, onSign }: {
       {component === "exhibit_d" && <>
         <div className="text-sm space-y-1">
           <p><span className="font-semibold">What this is: </span>This is a personal promise connected to the LLC's agreement. It is important.</p>
-          <p><span className="font-semibold">What to check: </span>Please read Exhibit D carefully. Ask us or your legal adviser about anything you do not understand. Sign as yourself. Do not add the LLC name or a title.</p>
+          <p><span className="font-semibold">What to check: </span>Please read Exhibit D carefully. Talk to us or your legal advisor about anything you do not understand. Sign as yourself. Do not add the LLC name or a title.</p>
         </div>
         <p className="text-sm rounded-md bg-muted px-3 py-2">You personally guarantee the agreement for <span className="font-semibold">{view.llc_name}, a(n) {view.llc_state} limited liability company</span>. Please read Exhibit D in full before you sign.</p>
       </>}

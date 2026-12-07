@@ -8,7 +8,7 @@ export function SigningHelpBox() {
   return (
     <aside aria-label="Need help?" data-testid="fa-help" className="rounded-xl border-2 border-portal-navy/20 bg-muted/50 p-4 text-sm space-y-1.5">
       <p className="flex items-center gap-2 font-bold text-portal-navy"><HelpCircle className="h-4 w-4" /> Need help?</p>
-      <p>A real person can help you. There is no rush. You do not have to sign until your questions are answered.</p>
+      <p>Talk to us or your legal advisor. There is no rush. You do not have to sign until your questions are answered.</p>
       <p className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <span className="font-semibold">{SIGNING_CONTACT.name}</span>
         <a className="inline-flex items-center gap-1 underline" href={`tel:${SIGNING_CONTACT.tel}`}><Phone className="h-3.5 w-3.5" /> {SIGNING_CONTACT.phone}</a>

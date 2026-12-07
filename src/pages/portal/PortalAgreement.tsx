@@ -73,7 +73,7 @@ const ITEMS: Record<FaComponent, { title: string; what: string; check: string; b
   exhibit_a: { title: "Exhibit A: Geographic Area", what: "This confirms the area where you will run your Neuron Garage camps.", check: "Read the area shown below. Make sure it matches what you discussed with us.", button: "Sign Exhibit A" },
   exhibit_b: { title: "Exhibit B: Spouse or Partner Consent", what: "This page is about a spouse or domestic partner.", check: "", button: "Sign Exhibit B" },
   exhibit_c: { title: "Exhibit C: LLC Information", what: "This records your LLC's owners, managers and addresses.", check: "Check the details below before you sign.", button: "Sign Exhibit C" },
-  exhibit_d: { title: "Exhibit D: Personal Guaranty", what: "This is a personal promise connected to your LLC's agreement. It is important.", check: "Please read Exhibit D carefully. Ask us or your legal adviser about anything you do not understand. Sign as yourself. Do not add the LLC name or a title.", button: "Sign Exhibit D" },
+  exhibit_d: { title: "Exhibit D: Personal Guaranty", what: "This is a personal promise connected to your LLC's agreement. It is important.", check: "Please read Exhibit D carefully. Talk to us or your legal advisor about anything you do not understand. Sign as yourself. Do not add the LLC name or a title.", button: "Sign Exhibit D" },
 };
 
 const ROAD_MAP = [
@@ -175,7 +175,7 @@ export default function PortalAgreement() {
               <p className="text-xl font-bold text-portal-navy">Welcome, {d.signer.name.split(" ")[0]}. We will take this one step at a time.</p>
               <p className="text-sm">This is the same Franchise Agreement we emailed you. You can read, zoom, and download it at any time before you sign.</p>
               <p className="text-sm">It is 1 agreement with up to 5 places to sign. We will show you each place and explain what it is.</p>
-              <p className="text-sm">If anything is unclear, please pause and ask us. You do not have to sign until your questions are answered.</p>
+              <p className="text-sm">If anything is unclear, please pause. Talk to us or your legal advisor. You do not have to sign until your questions are answered.</p>
               <ol className="space-y-2" aria-label="The steps">
                 {ROAD_MAP.map((step, i) => (
                   <li key={step.title} className="flex items-start gap-3 rounded-lg bg-muted/60 px-3 py-2 text-sm">
@@ -288,7 +288,7 @@ function SetupForm({ view, busy, onSave }: { view: SigningView; busy: boolean; o
           <label className="flex items-center gap-2 text-sm"><RadioGroupItem value="llc" /> As an LLC</label>
           <label className="flex items-center gap-2 text-sm"><RadioGroupItem value="individual" /> In my own name</label>
         </RadioGroup>
-        <p className="text-xs text-muted-foreground">An LLC is a business you set up with your state. Not sure which one to pick? Please ask us or your legal adviser before you go on.</p>
+        <p className="text-xs text-muted-foreground">An LLC is a business you set up with your state. Not sure which one to pick? Talk to us or your legal advisor before you go on.</p>
         {!llc && <p className="text-xs text-muted-foreground">Signing in your own name skips Exhibit C and Exhibit D.</p>}
       </fieldset>
 

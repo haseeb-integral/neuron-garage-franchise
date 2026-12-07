@@ -13,13 +13,14 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AgreementViewer } from "@/components/portal/AgreementViewer";
 import { ConsentCard } from "@/components/portal/AgreementConsentCard";
-import { SignatureNote, SigningHelpBox, SigningWords } from "@/components/portal/AgreementSigningHelp";
+import { SignatureNote, SignedSummary, SigningHelpBox, SigningProgress, SigningWords } from "@/components/portal/AgreementSigningHelp";
 import { US_STATE_NAME_TO_ABBR } from "@/lib/usStates";
 import { ESIGN_CONSENT_FULL_TEXT, ESIGN_CONSENT_VERSION } from "@/lib/portalForms/esign";
 import { signingClosedNote } from "@/lib/franchiseAgreement";
+import { signingProgress } from "@/lib/signingFlow";
 import logo from "@/assets/neuron-garage-logo.png";
 import {
-  FA_COMPONENT_ORDER, setupProblems, typedNameMatches, type FaComponent, type FaOwner, type FaPerson, type FaSetup,
+  setupProblems, typedNameMatches, type FaComponent, type FaOwner, type FaPerson, type FaSetup,
 } from "../../../supabase/functions/_shared/faSigning";
 
 const STATE_ABBRS = [...new Set(Object.values(US_STATE_NAME_TO_ABBR))].sort();
@@ -68,11 +69,11 @@ async function downloadSigned() {
 
 // Plain-word wording approved by Sam Reed on Dec 7, 2026 (friendlier signing for first-time signers).
 const ITEMS: Record<FaComponent, { title: string; what: string; check: string; button: string }> = {
-  signature_page: { title: "1. Main signature page (page 40)", what: "This is your signature on the main Franchise Agreement.", check: "Check that the name shown below is correct.", button: "Sign the main agreement" },
-  exhibit_a: { title: "2. Exhibit A: Geographic Area", what: "This confirms the area where you will run your Neuron Garage camps.", check: "Read the area shown below. Make sure it matches what you discussed with us.", button: "Sign Exhibit A" },
-  exhibit_b: { title: "3. Exhibit B: Spouse or Partner Consent", what: "This page is about a spouse or domestic partner.", check: "", button: "Sign Exhibit B" },
-  exhibit_c: { title: "4. Exhibit C: LLC Information", what: "This records your LLC's owners, managers and addresses.", check: "Check the details below before you sign.", button: "Sign Exhibit C" },
-  exhibit_d: { title: "5. Exhibit D: Personal Guaranty", what: "This is a personal promise connected to your LLC's agreement. It is important.", check: "Please read Exhibit D carefully. Ask us or your legal adviser about anything you do not understand. Sign as yourself. Do not add the LLC name or a title.", button: "Sign Exhibit D" },
+  signature_page: { title: "Main signature page (page 40)", what: "This is your signature on the main Franchise Agreement.", check: "Check that the name shown below is correct.", button: "Sign the main agreement" },
+  exhibit_a: { title: "Exhibit A: Geographic Area", what: "This confirms the area where you will run your Neuron Garage camps.", check: "Read the area shown below. Make sure it matches what you discussed with us.", button: "Sign Exhibit A" },
+  exhibit_b: { title: "Exhibit B: Spouse or Partner Consent", what: "This page is about a spouse or domestic partner.", check: "", button: "Sign Exhibit B" },
+  exhibit_c: { title: "Exhibit C: LLC Information", what: "This records your LLC's owners, managers and addresses.", check: "Check the details below before you sign.", button: "Sign Exhibit C" },
+  exhibit_d: { title: "Exhibit D: Personal Guaranty", what: "This is a personal promise connected to your LLC's agreement. It is important.", check: "Please read Exhibit D carefully. Ask us or your legal adviser about anything you do not understand. Sign as yourself. Do not add the LLC name or a title.", button: "Sign Exhibit D" },
 };
 
 const ROAD_MAP = [
@@ -121,7 +122,13 @@ export default function PortalAgreement() {
   const current: Stage = stage ?? (d?.setup && d.consented_at ? "sign" : "guide");
   const afterGuide = () => setStage(!d?.setup ? "setup" : !d.consented_at ? "consent" : "sign");
   const closedNote = d?.state === "open" ? signingClosedNote(d.gates) : null;
-  const allSigned = !!d?.setup && d.required.length > 0 && d.required.every((c) => d.signed.some((s) => s.component === c));
+  const progress = d ? signingProgress(d.required, d.signed) : null;
+  const currentComponent = progress?.next ?? null;
+  const allSigned = !!d?.setup && !!progress && progress.total > 0 && progress.next === null;
+  const signedItems = d?.required.flatMap((component) => {
+    const signature = d.signed.find((item) => item.component === component);
+    return signature ? [{ key: component, title: ITEMS[component].title, when: signedWhen(signature.signed_at) }] : [];
+  }) ?? [];
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -196,7 +203,11 @@ export default function PortalAgreement() {
         )}
 
         {d?.state === "open" && current === "consent" && (
-          <ConsentCard busy={busy} onAgree={() => act({ action: "consent", consent_text: ESIGN_CONSENT_FULL_TEXT, consent_version: ESIGN_CONSENT_VERSION }, () => setStage("sign"))} />
+          <>
+            <p className="text-sm font-semibold text-muted-foreground">Before you sign: Franchise Agreement</p>
+            <ConsentCard busy={busy} onAgree={() => act({ action: "consent", consent_text: ESIGN_CONSENT_FULL_TEXT, consent_version: ESIGN_CONSENT_VERSION }, () => setStage("sign"))} />
+            <SigningHelpBox />
+          </>
         )}
 
         {d?.state === "open" && current === "sign" && d.setup && (
@@ -209,6 +220,8 @@ export default function PortalAgreement() {
             </div>}
             {!allSigned && closedNote && <GateNote text={closedNote} />}
 
+            {progress && <SigningProgress completed={progress.completed} total={progress.total} current={progress.current} />}
+
             <div className="grid gap-6 lg:grid-cols-[1.25fr_1fr] items-start">
               <div className="lg:sticky lg:top-4">
                 {d.document
@@ -217,21 +230,20 @@ export default function PortalAgreement() {
                   : <p role="alert" className="rounded-md border border-destructive p-4 text-sm">Your agreement file is not ready. Please contact us.</p>}
               </div>
               <div className="space-y-3">
-              <SigningHelpBox />
-              {!allSigned && <SignatureNote name={d.signer.name} />}
-              <ol className="space-y-3" aria-label="Places to sign">
-                {FA_COMPONENT_ORDER.map((c) => (
-                  <SignItem key={c} component={c} view={d} busy={busy} canSign={viewerReady && d.gates.fdd.ok && d.gates.agreement.ok && d.packet_status === "sent"}
+                <SigningHelpBox />
+                {currentComponent && <SignatureNote name={d.signer.name} />}
+                {currentComponent && (
+                  <SignItem key={currentComponent} component={currentComponent} view={d} busy={busy} canSign={viewerReady && d.gates.fdd.ok && d.gates.agreement.ok && d.packet_status === "sent"}
                     viewerReady={viewerReady}
-                    onJump={() => { const page = d.document?.pages?.[c]; if (page) setJump({ page, n: Date.now() }); }}
-                    onSign={(typed, printed) => act({ action: "sign", component: c, typed_name: typed, printed_name: printed }, () => toast.success("Signed", { description: ITEMS[c].title }))} />
-                ))}
-                {!d.setup_locked && <li className="space-y-1">
+                    onJump={() => { const page = d.document?.pages?.[currentComponent]; if (page) setJump({ page, n: Date.now() }); }}
+                    onSign={(typed, printed) => act({ action: "sign", component: currentComponent, typed_name: typed, printed_name: printed }, () => toast.success("Thank you — that signature is saved.", { description: ITEMS[currentComponent].title }))} />
+                )}
+                <SignedSummary items={signedItems} />
+                {!d.setup_locked && <div className="space-y-1">
                   <Button variant="outline" size="sm" onClick={() => setStage("setup")}>Change my setup answers</Button>
                   <p className="text-xs text-muted-foreground">See something wrong, like a name or an LLC detail? You can change your answers until you sign your first item.</p>
-                </li>}
-              </ol>
-              <SigningWords />
+                </div>}
+                <SigningWords />
               </div>
             </div>
           </>
@@ -372,7 +384,7 @@ function SignItem({ component, view, busy, canSign, viewerReady, onJump, onSign 
   const id = `sig-${component}`;
 
   return (
-    <li data-testid={`fa-item-${component}`} className={`rounded-xl border-2 p-4 space-y-3 ${signature ? "border-success bg-success/10" : skipped ? "border-border opacity-70" : "border-border bg-card"}`}>
+    <section data-testid={`fa-item-${component}`} className={`rounded-xl border-2 p-4 space-y-3 ${signature ? "border-success bg-success/10" : skipped ? "border-border opacity-70" : "border-border bg-card"}`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <h3 className="font-bold text-portal-navy">{ITEMS[component].title}</h3>
         <Button variant="outline" size="sm" disabled={!viewerReady} onClick={onJump}>Show me this page in the agreement</Button>
@@ -421,6 +433,6 @@ function SignItem({ component, view, busy, canSign, viewerReady, onJump, onSign 
           </Button>
         </div>
       ) : null}
-    </li>
+    </section>
   );
 }

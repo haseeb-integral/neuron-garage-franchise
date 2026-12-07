@@ -1,4 +1,4 @@
-import { HelpCircle, Mail, PenLine, Phone } from "lucide-react";
+import { Check, HelpCircle, Mail, PenLine, Phone } from "lucide-react";
 
 /** Plain-word helpers shared by the portal signing page and the private signing link page. */
 export const SIGNING_CONTACT = { name: "Kaylie Reed", email: "kaylie.reed@neurongarage.com", phone: "(970) 239-1054", tel: "+19702391054" };
@@ -39,6 +39,37 @@ export function SigningWords() {
       </dl>
       <p className="mt-3 text-xs text-muted-foreground">These short meanings are here to help you read. The agreement itself has the exact words.</p>
     </details>
+  );
+}
+
+/** Shows where the signer is in their own required items. */
+export function SigningProgress({ completed, total, current }: { completed: number; total: number; current: number | null }) {
+  const done = total > 0 && current === null;
+  const percent = total ? Math.round((completed / total) * 100) : 0;
+  return (
+    <section data-testid="fa-progress" aria-label="Signing progress" className="rounded-xl border-2 border-portal-navy/20 bg-card p-4 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-bold text-portal-navy">{done ? "Your signatures are complete" : `Signature ${current} of ${total}`}</p>
+        <p className="text-sm text-muted-foreground">{completed} of {total} done</p>
+      </div>
+      <div role="progressbar" aria-label="Signatures completed" aria-valuemin={0} aria-valuemax={total} aria-valuenow={completed} className="h-2 overflow-hidden rounded-full bg-muted">
+        <div className="h-full rounded-full bg-portal-navy transition-all" style={{ width: `${percent}%` }} />
+      </div>
+      <p className="text-sm">{done ? "Thank you. There are no more places for you to sign." : "We will take one place at a time. Only the places you need to sign are shown."}</p>
+    </section>
+  );
+}
+
+/** A compact receipt for finished items, without reopening every signature box. */
+export function SignedSummary({ items }: { items: { key: string; title: string; when: string }[] }) {
+  if (!items.length) return null;
+  return (
+    <section aria-label="Completed signatures" className="rounded-xl border border-success bg-success/10 p-4 space-y-2" data-testid="fa-signed-summary">
+      <h3 className="font-bold text-success">Already signed</h3>
+      <ul className="space-y-2">
+        {items.map((item) => <li key={item.key} className="flex items-start gap-2 text-sm"><Check className="mt-0.5 h-4 w-4 shrink-0 text-success" /><span><span className="font-semibold">{item.title}</span><br /><span className="text-muted-foreground">{item.when}</span></span></li>)}
+      </ul>
+    </section>
   );
 }
 

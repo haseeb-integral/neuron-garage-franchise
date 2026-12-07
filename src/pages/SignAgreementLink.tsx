@@ -10,8 +10,9 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { AgreementViewer } from "@/components/portal/AgreementViewer";
 import { ConsentCard } from "@/components/portal/AgreementConsentCard";
-import { SignatureNote, SigningHelpBox, SigningWords } from "@/components/portal/AgreementSigningHelp";
+import { SignatureNote, SignedSummary, SigningHelpBox, SigningProgress, SigningWords } from "@/components/portal/AgreementSigningHelp";
 import { ESIGN_CONSENT_FULL_TEXT, ESIGN_CONSENT_VERSION } from "@/lib/portalForms/esign";
+import { signingProgress } from "@/lib/signingFlow";
 import logo from "@/assets/neuron-garage-logo.png";
 import { typedNameMatches, type FaComponent } from "../../supabase/functions/_shared/faSigning";
 
@@ -71,6 +72,12 @@ export default function SignAgreementLink() {
   const d = q.data;
   const state = !valid ? "invalid" : d?.state;
   const owner = d?.signer?.role === "owner";
+  const progress = d?.required ? signingProgress(d.required, d.signed ?? []) : null;
+  const currentComponent = progress?.next ?? null;
+  const signedItems = d?.required?.flatMap((component) => {
+    const signature = d.signed?.find((item) => item.component === component);
+    return signature ? [{ key: component, title: component === "exhibit_b" ? "Exhibit B: Spouse or Partner Consent" : "Exhibit D: Personal Guaranty", when: signedWhen(signature.signed_at) }] : [];
+  }) ?? [];
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -114,7 +121,10 @@ export default function SignAgreementLink() {
             {owner && d.signer?.partnered === null && <OwnerPartnerQuestion busy={busy} onAnswer={(a) => act({ action: "answer_partner", ...a })} />}
 
             {d.required && !d.consented_at && (
-              <ConsentCard busy={busy} onAgree={() => act({ action: "consent", consent_text: ESIGN_CONSENT_FULL_TEXT, consent_version: ESIGN_CONSENT_VERSION })} />
+              <>
+                <p className="text-sm font-semibold text-muted-foreground">Before you sign: Franchise Agreement</p>
+                <ConsentCard busy={busy} onAgree={() => act({ action: "consent", consent_text: ESIGN_CONSENT_FULL_TEXT, consent_version: ESIGN_CONSENT_VERSION })} />
+              </>
             )}
 
             {d.required && d.consented_at && (
@@ -126,15 +136,15 @@ export default function SignAgreementLink() {
                     : <p role="alert" className="rounded-md border border-destructive p-4 text-sm">The agreement file is not ready. Please contact us.</p>}
                 </div>
                 <div className="space-y-3">
-                <SignatureNote name={d.signer?.name ?? ""} />
-                <ol className="space-y-3" aria-label="Places to sign">
-                  {d.required.map((c) => (
-                    <LinkSignItem key={c} component={c} view={d} busy={busy} viewerReady={viewerReady}
-                      onJump={() => { const page = d.document?.pages?.[c]; if (page) setJump({ page, n: Date.now() }); }}
-                      onSign={(typed, printed) => act({ action: "sign", component: c, typed_name: typed, printed_name: printed }, "Signed")} />
-                  ))}
-                </ol>
-                <SigningWords />
+                  {progress && <SigningProgress completed={progress.completed} total={progress.total} current={progress.current} />}
+                  {currentComponent && <SignatureNote name={d.signer?.name ?? ""} />}
+                  {currentComponent && (
+                    <LinkSignItem key={currentComponent} component={currentComponent} view={d} busy={busy} viewerReady={viewerReady}
+                      onJump={() => { const page = d.document?.pages?.[currentComponent]; if (page) setJump({ page, n: Date.now() }); }}
+                      onSign={(typed, printed) => act({ action: "sign", component: currentComponent, typed_name: typed, printed_name: printed }, "Thank you — that signature is saved.")} />
+                  )}
+                  <SignedSummary items={signedItems} />
+                  <SigningWords />
                 </div>
               </div>
             )}
@@ -190,7 +200,7 @@ function LinkSignItem({ component, view, busy, viewerReady, onJump, onSign }: {
   const spouse = view.signer?.role === "spouse";
   const id = `link-sig-${component}`;
   return (
-    <li data-testid={`link-item-${component}`} className={`rounded-xl border-2 p-4 space-y-3 ${signature ? "border-success bg-success/10" : "border-border bg-card"}`}>
+    <section data-testid={`link-item-${component}`} className={`rounded-xl border-2 p-4 space-y-3 ${signature ? "border-success bg-success/10" : "border-border bg-card"}`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <h2 className="font-bold text-portal-navy">{component === "exhibit_b" ? "Exhibit B: Spouse or Partner Consent" : "Exhibit D: Personal Guaranty"}</h2>
         <Button variant="outline" size="sm" disabled={!viewerReady} onClick={onJump}>Show me this page in the agreement</Button>
@@ -234,6 +244,6 @@ function LinkSignItem({ component, view, busy, viewerReady, onJump, onSign }: {
           </Button>
         </div>
       )}
-    </li>
+    </section>
   );
 }

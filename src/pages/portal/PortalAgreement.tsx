@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { addressNote, changeMyAddress, recordsAddressNote } from "@/lib/faAddressCopy";
 import { Link, Navigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FunctionsHttpError } from "@supabase/supabase-js";
@@ -304,16 +305,18 @@ function SetupForm({ view, busy, onSave }: { view: SigningView; busy: boolean; o
               </Select>
             </div>
           </div>
-          <div><Label htmlFor="llc-title">Your title</Label><Input id="llc-title" value={s.title} maxLength={120} onChange={(e) => set({ title: e.target.value })} placeholder="Sole Member" /></div>
+          <div><Label htmlFor="llc-title">Your title</Label><Input id="llc-title" aria-describedby="llc-title-help" value={s.title} maxLength={120} onChange={(e) => set({ title: e.target.value })} placeholder="Sole Member" />
+            <p id="llc-title-help" className="mt-1 text-xs text-muted-foreground">Your title is your role in the LLC. Common LLC titles are Member, Managing Member or Manager. If you are the only owner, "Sole Member" is common. Not sure? Check your LLC papers, or talk to us or your legal advisor.</p></div>
 
           <PeopleRows title="Owners of the LLC" help="List every owner. The percents must add up to 100. Each other owner gets their own private signing link by email."
-            rows={s.owners} lockFirst me={me} myTitle={s.title} owner addLabel="Add another owner"
+            rows={s.owners} lockFirst me={me} myTitle={s.title} owner addLabel="Add another owner" setup={s} onMyAddress={(v) => setS((p) => changeMyAddress(p, me, v))}
             onChange={(rows) => set({ owners: rows as FaOwner[] })} blank={() => ({ ...blankPerson(), percent: 0, email: "" })} />
-          <PeopleRows title="Officers, directors or managers" help="List each one, with their address and title."
-            rows={s.officers} addLabel="Add another person" onChange={(rows) => set({ officers: rows })} blank={() => blankPerson()} />
-          <div><Label htmlFor="llc-records">Address where the LLC keeps its records</Label><Input id="llc-records" value={s.records_address} maxLength={300} onChange={(e) => set({ records_address: e.target.value })} /></div>
+          <PeopleRows title="Officers, directors or managers" help="List each one, with their home address and title. Common titles are Member, Managing Member or Manager."
+            rows={s.officers} me={me} setup={s} addLabel="Add another person" onChange={(rows) => set({ officers: rows })} blank={() => blankPerson()} />
+          <div><Label htmlFor="llc-records">Address where the LLC keeps its records</Label><Input id="llc-records" value={s.records_address} maxLength={300} aria-describedby="llc-records-help" onChange={(e) => set({ records_address: e.target.value })} />
+            <p id="llc-records-help" className="mt-1 text-xs text-muted-foreground">{recordsAddressNote(s)}</p></div>
           <PeopleRows title="People who will work full time on the camp" help="List each principal officer or partner who will give their full-time effort to the camp."
-            rows={s.principals} addLabel="Add another person" onChange={(rows) => set({ principals: rows })} blank={() => blankPerson()} />
+            rows={s.principals} me={me} setup={s} addLabel="Add another person" onChange={(rows) => set({ principals: rows })} blank={() => blankPerson()} />
         </div>
       )}
 
@@ -342,9 +345,10 @@ function SetupForm({ view, busy, onSave }: { view: SigningView; busy: boolean; o
   );
 }
 
-function PeopleRows({ title, help, rows, onChange, blank, addLabel, owner = false, lockFirst = false, me = "", myTitle = "" }: {
+function PeopleRows({ title, help, rows, onChange, blank, addLabel, owner = false, lockFirst = false, me = "", myTitle = "", setup, onMyAddress }: {
   title: string; help: string; rows: (FaPerson | FaOwner)[]; onChange: (rows: (FaPerson | FaOwner)[]) => void; blank: () => FaPerson | FaOwner;
   addLabel: string; owner?: boolean; lockFirst?: boolean; me?: string; myTitle?: string;
+  setup: FaSetup; onMyAddress?: (address: string) => void;
 }) {
   const edit = (i: number, patch: Partial<FaOwner>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   return (
@@ -357,7 +361,8 @@ function PeopleRows({ title, help, rows, onChange, blank, addLabel, owner = fals
           <div key={i} className="rounded-lg border p-3 grid gap-2 sm:grid-cols-2">
             <div><Label className="text-xs">Name</Label><Input aria-label={`${title} ${i + 1} name`} value={mine ? me : r.name} readOnly={mine} maxLength={120} onChange={(e) => edit(i, { name: e.target.value })} /></div>
             <div><Label className="text-xs">Title</Label><Input aria-label={`${title} ${i + 1} title`} value={mine ? myTitle : r.title} readOnly={mine} maxLength={120} onChange={(e) => edit(i, { title: e.target.value })} /></div>
-            <div className="sm:col-span-2"><Label className="text-xs">Address</Label><Input aria-label={`${title} ${i + 1} address`} value={r.address} maxLength={300} onChange={(e) => edit(i, { address: e.target.value })} /></div>
+            <div className="sm:col-span-2"><Label className="text-xs">Address</Label><Input aria-label={`${title} ${i + 1} address`} value={r.address} maxLength={300} onChange={(e) => (mine && onMyAddress ? onMyAddress(e.target.value) : edit(i, { address: e.target.value }))} />
+              <p className="mt-1 text-xs text-muted-foreground">{addressNote(setup, me, r, mine)}</p></div>
             {owner && <div><Label className="text-xs">Percent owned</Label><Input aria-label={`${title} ${i + 1} percent`} type="number" min={0} max={100} step="0.01" value={(r as FaOwner).percent || ""} onChange={(e) => edit(i, { percent: Number(e.target.value) })} /></div>}
             {owner && !mine && <div><Label className="text-xs">Email</Label><Input aria-label={`${title} ${i + 1} email`} type="email" value={(r as FaOwner).email} maxLength={200} onChange={(e) => edit(i, { email: e.target.value })} /></div>}
             {!mine && rows.length > 1 && <div className="sm:col-span-2"><Button type="button" variant="ghost" size="sm" onClick={() => onChange(rows.filter((_, j) => j !== i))}><Trash2 className="h-3.5 w-3.5" /> Remove</Button></div>}

@@ -1,0 +1,1 @@
+- The Status of Homework list in tabs/ProcessTab.tsx decides each item through homeworkItemDone and shows a status pill instead of a checkbox when the prospect has a portal login, so the display and step progress use one rule.

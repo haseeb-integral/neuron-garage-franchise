@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FunctionsHttpError } from "@supabase/supabase-js";
-import { FileSignature, Loader2, Upload, Send, XCircle, Download } from "lucide-react";
+import { FileSignature, Loader2, Upload, Send, XCircle, Download, Lock } from "lucide-react";
 import { toast } from "sonner";
 import { format } from "date-fns";
 import { supabase } from "@/integrations/supabase/client";
@@ -42,6 +42,7 @@ export function FranchiseAgreementCard({ candidateDbId }: { candidateDbId?: stri
   const qc = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
   const [area, setArea] = useState<string | null>(null);
+  const [unlocked, setUnlocked] = useState(false);
   const [versionLabel, setVersionLabel] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [confirmSend, setConfirmSend] = useState(false);
@@ -81,7 +82,10 @@ export function FranchiseAgreementCard({ candidateDbId }: { candidateDbId?: stri
   const open = d?.open ?? null;
   const status = (open?.status ?? null) as FaPacketStatus | null;
   const editable = isEditable(status);
-  const areaValue = area ?? open?.geographic_area ?? "";
+  // Once a finished agreement has been emailed, its Exhibit A is shown and locked until staff choose to change it.
+  const sentCopy = d?.finishedCopy ?? null;
+  const areaLocked = editable && !!sentCopy && !unlocked;
+  const areaValue = areaLocked ? sentCopy!.geographic_area : area ?? open?.geographic_area ?? "";
   const usedTemplate = d?.templates.find((t) => t.id === open?.template_id) ?? active;
   const copyBlocker = finishedCopyBlocker(d?.finishedCopy, { geographicArea: areaValue, templateSha256: active?.file_sha256 });
   const blockers = [...sendBlockers({ hasActiveVersion: !!active, geographicArea: areaValue, candidateEmail: d?.email }), ...(copyBlocker ? [copyBlocker] : [])];
@@ -170,9 +174,22 @@ export function FranchiseAgreementCard({ candidateDbId }: { candidateDbId?: stri
             <Label htmlFor="fa-area" className="text-xs">Geographic Area (Exhibit A)</Label>
             <Textarea
               id="fa-area" rows={3} className="mt-1 text-sm" maxLength={4000}
-              value={areaValue} readOnly={!editable} onChange={(e) => setArea(e.target.value)}
+              value={areaValue} readOnly={!editable || areaLocked} onChange={(e) => setArea(e.target.value)}
               placeholder="Describe the franchisee's geographic area, exactly as it should appear on Exhibit A."
             />
+            {areaLocked && (
+              <p className="mt-1 text-xs text-muted-foreground" data-testid="fa-area-locked">
+                <Lock className="inline h-3 w-3 mr-1" />
+                Locked. This is the Exhibit A that was emailed with the FDD on {when(sentCopy!.sent_at)}. You do not need to save or send it again.{" "}
+                <button type="button" className="underline" onClick={() => { setArea(sentCopy!.geographic_area); setUnlocked(true); }}>Change it</button>
+              </p>
+            )}
+            {editable && sentCopy && unlocked && (
+              <p className="mt-1 text-xs text-destructive">
+                If you change this, you must email a new finished agreement from Step 2, and the 7 days start again.{" "}
+                <button type="button" className="underline" onClick={() => { setArea(null); setUnlocked(false); }}>Keep the emailed version</button>
+              </p>
+            )}
           </div>
 
           <p className="text-xs rounded-md border bg-muted/40 px-3 py-2" data-testid="fa-finished-copy-status">
@@ -192,9 +209,11 @@ export function FranchiseAgreementCard({ candidateDbId }: { candidateDbId?: stri
                 <ul className="text-xs text-muted-foreground list-disc pl-5">{blockers.map((b) => <li key={b}>{b}</li>)}</ul>
               )}
               <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant="outline" disabled={!active || !!busy} onClick={saveDraft}>
-                  {busy === "save" && <Loader2 className="h-4 w-4 animate-spin" />} Save draft
-                </Button>
+                {!areaLocked && (
+                  <Button size="sm" variant="outline" disabled={!active || !!busy} onClick={saveDraft}>
+                    {busy === "save" && <Loader2 className="h-4 w-4 animate-spin" />} Save draft
+                  </Button>
+                )}
                 <Button size="sm" disabled={blockers.length > 0 || !!busy} onClick={() => setConfirmSend(true)}>
                   {busy === "send" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Send for signing
                 </Button>

@@ -39,4 +39,4 @@
 - FDD/agreement emails queue a records copy to an outside mailbox inside send-transactional-email after the prospect's email; failures are only logged, so the copy never blocks the send.
 - Staff "sent file" links (src/lib/sentDocuments.ts) pick the emailed FDD version, else staff-recorded, and fingerprint-check before download.
 - Portal Welcome line opens only via welcomeUnlocked() (packet completed).
-- Agreement setup address copy lives in src/lib/faAddressCopy.ts: only spots still equal to the prospect's own address follow it, so typed text is never overwritten.
+- Agreement setup address copy (src/lib/faAddressCopy.ts): only spots still equal to the prospect's own address follow it; typed text is never overwritten.

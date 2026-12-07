@@ -9,22 +9,28 @@ import { supabase } from "@/integrations/supabase/client";
 import { buildAuditRows, auditRowsToCsv, type AuditRow } from "@/lib/fddAuditReport";
 
 async function loadRows(): Promise<AuditRow[]> {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const db = supabase as any;
-  const [cand, comp, sends, events, sigs, files, proofs] = await Promise.all([
+  const db = supabase;
+  const [cand, comp, sends, events, sigs, files, proofs, packets, deliveries, agreementSigs, signers, templates] = await Promise.all([
     db.from("candidates").select("id, first_name, last_name, email"),
     db.from("candidate_compliance").select("candidate_id, fdd_sent_at, fdd_received_at, fa_signed_at, fdd_file_id"),
-    db.from("fdd_email_sends").select("candidate_id, fdd_file_id, recipient_email, actor_email, file_name, issuance_date, file_sha256, status, sent_at"),
+    db.from("fdd_email_sends").select("id, candidate_id, fdd_file_id, recipient_email, actor_email, file_name, issuance_date, file_sha256, status, sent_at"),
     db.from("fdd_delivery_events").select("candidate_id, fdd_file_id, event, at"),
     db.from("candidate_portal_signatures").select("candidate_id, signer_name, signed_at, ip, pdf_sha256, fdd_file_id, correction_request_id").eq("form_key", "item23"),
     db.from("portal_step_files").select("id, file_name, fdd_issuance_date, file_sha256"),
     db.from("candidate_files").select("candidate_id, category, file_name").in("category", ["fdd_proof", "fa_proof"]).is("deleted_at", null),
+    db.from("fa_packets").select("id,candidate_id,template_id,delivery_id,status,countersigned_at,final_pdf_sha256,geographic_area").eq("status", "completed"),
+    db.from("fa_deliveries").select("id,candidate_id,template_id,fdd_send_id,status,sent_at,recipient_email,prepared_by_email,file_sha256,geographic_area"),
+    db.from("fa_signatures").select("packet_id,signer_id,component,signed_at,signer_name,document_sha256"),
+    db.from("fa_signers").select("id,packet_id,role"),
+    db.from("fa_templates").select("id,version_label"),
   ]);
-  const err = [cand, comp, sends, events, sigs, files, proofs].find((r) => r.error)?.error;
+  const err = [cand, comp, sends, events, sigs, files, proofs, packets, deliveries, agreementSigs, signers, templates].find((r) => r.error)?.error;
   if (err) throw err;
   return buildAuditRows({
     candidates: cand.data ?? [], compliance: comp.data ?? [], sends: sends.data ?? [], events: events.data ?? [],
     signatures: sigs.data ?? [], fddFiles: files.data ?? [], proofFiles: proofs.data ?? [],
+    agreementPackets: packets.data ?? [], agreementDeliveries: deliveries.data ?? [], agreementSignatures: agreementSigs.data ?? [],
+    agreementSigners: signers.data ?? [], agreementTemplates: templates.data ?? [],
   });
 }
 
@@ -92,16 +98,16 @@ export function FddAuditReportDialog() {
             <div className="p-6 text-sm text-muted-foreground">No prospects match.</div>
           ) : (
             <table className="text-xs w-full">
-              <thead className="bg-muted sticky top-0">
+              <thead className="bg-muted sticky top-0 z-10">
                 <tr className="text-left">
-                  {["Prospect", "FDD version", "How sent", "Date sent", "Proof of sending", "Item 23 received", "How received", "Proof of Item 23", "Item 23 signature", "Agreement signed", "Days"].map((h) => (
+                  {["Prospect", "FDD version", "How sent", "Date sent", "Proof of sending", "Item 23 received", "How received", "Proof of Item 23", "Item 23 signature", "Agreement signed", "Days FDD to signed", "Agreement details", "Finished agreement sent", "Prospect agreement signature", "Days agreement to prospect signature", "Agreement proof"].map((h) => (
                     <th key={h} className="p-2 font-semibold whitespace-nowrap">{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {rows.map((r) => (
-                  <tr key={r.candidateId} className="border-t align-top">
+                  <tr key={r.rowId} className="border-t align-top">
                     <td className="p-2"><div className="font-medium">{r.name}</div><div className="text-muted-foreground">{r.email}</div></td>
                     <td className="p-2">{r.fddVersion || "—"}{r.fddFingerprint && <div className="text-muted-foreground break-all">SHA-256 {r.fddFingerprint.slice(0, 12)}…</div>}</td>
                     <td className="p-2 whitespace-nowrap">{r.fddMethod}{r.resendCount > 0 && <div className="text-muted-foreground">+{r.resendCount} resend{r.resendCount > 1 ? "s" : ""}</div>}</td>
@@ -111,15 +117,20 @@ export function FddAuditReportDialog() {
                     <td className="p-2 whitespace-nowrap">{r.item23Method || "—"}</td>
                     <td className="p-2 min-w-[200px] break-all">{r.item23Proof || "—"}</td>
                     <td className="p-2 min-w-[160px] italic">{r.item23Signature || "—"}</td>
-                    <td className="p-2 whitespace-nowrap">{r.faSignedDate || "—"}</td>
+                    <td className="p-2 min-w-[150px]">{r.faSignedDate || "—"}<div className="text-muted-foreground">{r.agreementSource}</div>{r.countersigner && <div>{r.countersigner}</div>}</td>
                     <td className={`p-2 font-semibold ${r.daysSentToSigned != null && r.daysSentToSigned < 14 ? "text-destructive" : ""}`}>{r.daysSentToSigned ?? "—"}</td>
+                    <td className="p-2 min-w-[200px]"><div>{r.agreementVersion || "—"}</div><div>{r.geographicArea}</div>{r.agreementPacketId && <div className="text-muted-foreground break-all">Packet {r.agreementPacketId}</div>}</td>
+                    <td className="p-2 min-w-[220px]"><div>{r.agreementSentDate || "—"}</div><div>{r.agreementSendProof}</div></td>
+                    <td className="p-2 min-w-[180px]"><div>{r.prospectSignedDate || "—"}</div><div className="italic">{r.prospectSignature}</div></td>
+                    <td className="p-2 font-semibold">{r.daysAgreementSentToProspectSigned ?? "—"}</td>
+                    <td className="p-2 min-w-[260px] break-all">{r.agreementSignatureProof || "—"}{r.agreementFingerprint && <div>Sent SHA-256 {r.agreementFingerprint}</div>}{r.finalFingerprint && <div>Final SHA-256 {r.finalFingerprint}</div>}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           )}
         </div>
-        <p className="text-xs text-muted-foreground">{rows.length} prospect{rows.length === 1 ? "" : "s"}. Days in red are under 14.</p>
+        <p className="text-xs text-muted-foreground">{new Set(rows.map((r) => r.candidateId)).size} prospects · {rows.length} records. Days in red are under 14. Agreement dates use Denver time.</p>
       </DialogContent>
     </Dialog>
   );

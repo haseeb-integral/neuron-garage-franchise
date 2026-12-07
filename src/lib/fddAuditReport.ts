@@ -6,6 +6,7 @@ export interface AuditCompliance {
   fa_signed_at: string | null; fdd_file_id: string | null;
 }
 export interface AuditSend {
+  id?: string;
   candidate_id: string; fdd_file_id: string | null; recipient_email: string | null; actor_email: string | null;
   file_name: string | null; issuance_date: string | null; file_sha256: string | null; status: string; sent_at: string | null;
 }
@@ -17,12 +18,42 @@ export interface AuditSignature {
 export interface AuditFddFile { id: string; file_name: string | null; fdd_issuance_date: string | null; file_sha256: string | null }
 export interface AuditProofFile { candidate_id: string; category: string; file_name: string }
 
+export interface AuditAgreementPacket {
+  id: string; candidate_id: string; template_id: string; delivery_id: string | null;
+  status: string; countersigned_at: string | null; final_pdf_sha256: string | null; geographic_area: string;
+}
+export interface AuditAgreementDelivery {
+  id: string; candidate_id: string; template_id: string; fdd_send_id: string | null; status: string;
+  sent_at: string | null; recipient_email: string | null; prepared_by_email: string | null;
+  file_sha256: string; geographic_area: string;
+}
+export interface AuditAgreementSignature {
+  packet_id: string; signer_id: string; component: string; signed_at: string; signer_name: string; document_sha256: string;
+}
+export interface AuditAgreementSigner { id: string; packet_id: string; role: string }
+export interface AuditAgreementTemplate { id: string; version_label: string }
+
 export interface AuditRow {
+  rowId: string;
   candidateId: string; name: string; email: string;
   fddVersion: string; fddFingerprint: string;
   fddMethod: string; fddSentDate: string; fddProof: string; resendCount: number; sends: AuditSend[];
   item23Date: string; item23Method: string; item23Proof: string; item23Signature: string;
   faSignedDate: string; daysSentToSigned: number | null;
+  agreementPacketId: string; agreementSource: string; agreementVersion: string; geographicArea: string;
+  agreementSentDate: string; agreementSendProof: string; agreementFingerprint: string; finalFingerprint: string;
+  prospectSignedDate: string; prospectSignature: string; countersigner: string; agreementSignatureProof: string;
+  daysAgreementSentToProspectSigned: number | null;
+}
+
+/** Agreement evidence uses the same Denver calendar as agreement signing. */
+export function agreementAuditDay(value: string | null | undefined): string {
+  if (!value) return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Denver", year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(date);
 }
 
 /** YYYY-MM-DD in the viewer's local time (date-only strings pass through). */
@@ -51,6 +82,9 @@ export function versionLabel(fileName: string | null | undefined, issuance: stri
 export function buildAuditRows(input: {
   candidates: AuditCandidate[]; compliance: AuditCompliance[]; sends: AuditSend[]; events: AuditEvent[];
   signatures: AuditSignature[]; fddFiles: AuditFddFile[]; proofFiles: AuditProofFile[];
+  agreementPackets?: AuditAgreementPacket[]; agreementDeliveries?: AuditAgreementDelivery[];
+  agreementSignatures?: AuditAgreementSignature[]; agreementSigners?: AuditAgreementSigner[];
+  agreementTemplates?: AuditAgreementTemplate[];
 }): AuditRow[] {
   const files = new Map(input.fddFiles.map((f) => [f.id, f]));
   const comp = new Map(input.compliance.map((c) => [c.candidate_id, c]));
@@ -60,7 +94,7 @@ export function buildAuditRows(input: {
     const cc = comp.get(c.id);
     const sends = input.sends
       .filter((s) => s.candidate_id === c.id && s.status === "sent" && s.sent_at)
-      .sort((a, b) => a.sent_at!.localeCompare(b.sent_at!));
+      .sort((a, b) => (a.sent_at ?? "").localeCompare(b.sent_at ?? ""));
     if (!cc?.fdd_sent_at && sends.length === 0) continue;
 
     const first = sends[0];
@@ -95,6 +129,7 @@ export function buildAuditRows(input: {
     const item23Signature = sig ? `/s/ ${sig.signer_name ?? ""} — ${sig.signed_at}` : "";
 
     rows.push({
+      rowId: c.id,
       candidateId: c.id,
       name: [c.first_name, c.last_name].filter(Boolean).join(" "),
       email: c.email ?? "",
@@ -105,7 +140,48 @@ export function buildAuditRows(input: {
       item23Method, item23Proof, item23Signature,
       faSignedDate: dayOf(cc?.fa_signed_at),
       daysSentToSigned: daysBetween(cc?.fdd_sent_at ?? first?.sent_at, cc?.fa_signed_at),
+      agreementPacketId: "", agreementSource: cc?.fa_signed_at ? "Recorded by staff" : "Not fully signed",
+      agreementVersion: "", geographicArea: "", agreementSentDate: "", agreementSendProof: "",
+      agreementFingerprint: "", finalFingerprint: "", prospectSignedDate: "", prospectSignature: "",
+      countersigner: "", agreementSignatureProof: proofs.filter((p) => p.category === "fa_proof").map((p) => `Staff proof file: ${p.file_name}`).join("; "),
+      daysAgreementSentToProspectSigned: null,
     });
+    const baseRow = rows.pop();
+    if (!baseRow) continue;
+    const packets = (input.agreementPackets ?? []).filter((p) => p.candidate_id === c.id && p.status === "completed")
+      .sort((a, b) => (a.countersigned_at ?? "").localeCompare(b.countersigned_at ?? "") || a.id.localeCompare(b.id));
+    if (!packets.length) { rows.push(baseRow); continue; }
+    for (const packet of packets) {
+      const delivery = (input.agreementDeliveries ?? []).find((d) => d.id === packet.delivery_id && d.candidate_id === c.id);
+      const accepted = delivery?.status === "sent" && !!delivery.sent_at;
+      const fingerprint = delivery?.file_sha256 ?? "";
+      const signers = new Map((input.agreementSigners ?? []).filter((s) => s.packet_id === packet.id).map((s) => [s.id, s.role]));
+      const signatures = (input.agreementSignatures ?? []).filter((s) => s.packet_id === packet.id)
+        .sort((a, b) => a.signed_at.localeCompare(b.signed_at));
+      const prospect = signatures.find((s) => signers.get(s.signer_id) === "franchisee");
+      const counter = signatures.find((s) => signers.get(s.signer_id) === "franchisor" && s.component === "signature_page");
+      const prospectDay = agreementAuditDay(prospect?.signed_at);
+      const sentDay = accepted ? agreementAuditDay(delivery?.sent_at) : "";
+      const signedDay = agreementAuditDay(packet.countersigned_at);
+      const proof = [
+        `Completed packet ${packet.id}`,
+        counter ? `Countersigned /s/ ${counter.signer_name} at ${counter.signed_at}` : "Countersignature record missing",
+        !signatures.length ? "Signature records missing" : signatures.some((s) => !fingerprint || s.document_sha256 !== fingerprint) ? "Signature/file fingerprint mismatch or missing proof" : `${signatures.length} saved signatures match the sent copy`,
+        packet.final_pdf_sha256 ? `Final PDF SHA-256 ${packet.final_pdf_sha256}` : "Final PDF fingerprint missing",
+      ].join("; ");
+      rows.push({ ...baseRow, rowId: `${c.id}:${packet.id}`, agreementPacketId: packet.id,
+        agreementSource: "Fully signed electronically", faSignedDate: signedDay,
+        daysSentToSigned: daysBetween(baseRow.fddSentDate, signedDay),
+        agreementVersion: (input.agreementTemplates ?? []).find((t) => t.id === packet.template_id)?.version_label ?? "Version record missing",
+        geographicArea: delivery?.geographic_area ?? packet.geographic_area,
+        agreementSentDate: sentDay,
+        agreementSendProof: accepted ? `Email accepted by provider ${delivery.sent_at} to ${delivery.recipient_email ?? "recipient missing"}; delivery ${delivery.id}${delivery.fdd_send_id ? `; FDD send ${delivery.fdd_send_id}` : ""}${delivery.prepared_by_email ? `; prepared by ${delivery.prepared_by_email}` : ""}` : "Confirmed delivery proof missing",
+        agreementFingerprint: fingerprint, finalFingerprint: packet.final_pdf_sha256 ?? "",
+        prospectSignedDate: prospectDay, prospectSignature: prospect ? `/s/ ${prospect.signer_name} — ${prospect.signed_at}` : "",
+        countersigner: counter?.signer_name ?? "", agreementSignatureProof: proof,
+        daysAgreementSentToProspectSigned: daysBetween(sentDay, prospectDay),
+      });
+    }
   }
   return rows.sort((a, b) => b.fddSentDate.localeCompare(a.fddSentDate));
 }
@@ -114,6 +190,10 @@ const HEADERS = [
   "Prospect", "Email", "FDD version", "FDD SHA-256", "How FDD was sent", "Date FDD sent", "Resends",
   "Proof of sending", "Item 23 received date", "How Item 23 was received", "Proof of Item 23",
   "Item 23 signature", "Franchise agreement signed", "Days FDD sent to agreement signed",
+  "Agreement source", "Agreement packet ID", "Agreement version", "Exhibit A Geographic Area",
+  "Finished agreement sent (Denver)", "Proof of finished agreement sending", "Sent agreement SHA-256", "Final signed PDF SHA-256",
+  "Prospect first agreement signature (Denver)", "Prospect agreement signature", "Countersigner", "Agreement signature proof",
+  "Days finished agreement sent to prospect signature",
 ];
 
 function cell(v: string | number | null): string {
@@ -127,6 +207,9 @@ export function auditRowsToCsv(rows: AuditRow[]): string {
     lines.push([
       r.name, r.email, r.fddVersion, r.fddFingerprint, r.fddMethod, r.fddSentDate, r.resendCount,
       r.fddProof, r.item23Date, r.item23Method, r.item23Proof, r.item23Signature, r.faSignedDate, r.daysSentToSigned,
+      r.agreementSource, r.agreementPacketId, r.agreementVersion, r.geographicArea, r.agreementSentDate,
+      r.agreementSendProof, r.agreementFingerprint, r.finalFingerprint, r.prospectSignedDate, r.prospectSignature,
+      r.countersigner, r.agreementSignatureProof, r.daysAgreementSentToProspectSigned,
     ].map(cell).join(","));
   }
   return "\uFEFF" + lines.join("\n");

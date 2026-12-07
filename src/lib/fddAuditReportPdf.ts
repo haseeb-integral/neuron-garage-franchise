@@ -37,5 +37,37 @@ export function auditRowsToPdf(rows: AuditRow[], filters: string): Blob {
       doc.text(`Page ${doc.getNumberOfPages()} · Days in red are under 14 · Read-only report from app records`, 40, h - 20);
     },
   });
+  // Agreement evidence gets its own section rather than squeezing more columns into the FDD table.
+  for (const r of rows.filter((row) => row.agreementPacketId || row.faSignedDate)) {
+    doc.addPage();
+    doc.setFontSize(12);
+    doc.text("Franchise Agreement — Audit Evidence", 40, 40);
+    autoTable(doc, {
+      startY: 56,
+      styles: { fontSize: 9, cellPadding: 5, overflow: "linebreak", valign: "top" },
+      columnStyles: { 0: { cellWidth: 180 } },
+      body: [
+        ["Prospect", `${r.name}\n${r.email}`],
+        ["Source / packet", `${r.agreementSource}\n${r.agreementPacketId || "No electronic packet"}`],
+        ["Agreement version", r.agreementVersion || "—"],
+        ["Exhibit A Geographic Area", r.geographicArea || "—"],
+        ["Finished agreement sent (Denver)", r.agreementSentDate || "—"],
+        ["Proof of sending", r.agreementSendProof || "—"],
+        ["Sent agreement SHA-256", r.agreementFingerprint || "—"],
+        ["Final signed PDF SHA-256", r.finalFingerprint || "—"],
+        ["Prospect first signature (Denver)", r.prospectSignedDate || "—"],
+        ["Prospect signature", r.prospectSignature || "—"],
+        ["Countersigner", r.countersigner || "—"],
+        ["Agreement signed / countersign day", r.faSignedDate || "—"],
+        ["Signature proof", r.agreementSignatureProof || "—"],
+        ["Days FDD sent to fully signed", r.daysSentToSigned == null ? "—" : String(r.daysSentToSigned)],
+        ["Days finished copy sent to prospect signature", r.daysAgreementSentToProspectSigned == null ? "—" : String(r.daysAgreementSentToProspectSigned)],
+      ],
+      didDrawPage: () => {
+        doc.setFontSize(7);
+        doc.text(`Page ${doc.getNumberOfPages()} · Agreement dates use Denver time · Read-only saved evidence`, 40, doc.internal.pageSize.getHeight() - 20);
+      },
+    });
+  }
   return doc.output("blob");
 }

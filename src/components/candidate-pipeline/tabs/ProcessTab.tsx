@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { AlertTriangle, ArrowRight, CalendarClock, CheckCircle2, ExternalLink, Info } from "lucide-react";
+import { AlertTriangle, ArrowRight, CalendarClock, CheckCircle2, Circle, ExternalLink, Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { QualificationSection } from "../QualificationSection";
 import { nextProcessStage } from "@/lib/candidateWorkflow";
@@ -164,6 +164,17 @@ const trialCloseItemsFor = (s: StepDef) =>
   s.homework.length > 0
     ? TRIAL_CLOSE_ITEMS
     : TRIAL_CLOSE_ITEMS.filter((i) => i.key !== "assigned_homework");
+
+/**
+ * Is one homework item done? When the prospect has a portal login, a portal form counts only once it is
+ * submitted there, so staff never tick it by hand. Without a login, the staff tick is the fallback.
+ */
+export function homeworkItemDone(o: { linked: boolean; hasForm: boolean; formSubmitted: boolean; staffTick: boolean; portalTick: boolean }): boolean {
+  if (o.linked && o.hasForm) return o.formSubmitted;
+  return o.staffTick || o.portalTick;
+}
+
+const SECTION_HEADING = "flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3 mb-2 text-sm font-bold";
 
 const stepProgress = (s: StepDef, row: StepRow): { done: number; total: number } => {
   const checklists: [boolean, { key: string }[], ChecklistMap][] = [
@@ -443,7 +454,7 @@ export function ProcessTab({ candidate, teamMembers = [], onSaveProfile, onScore
         <div className="flex items-start gap-2">
           <Info size={14} className="mt-0.5 shrink-0" />
           <div>
-            <strong>Franchisee Qualification Process.</strong> Fill these in during/after each call. Steps are freely navigable — nothing is locked. All candidate details are entered in Step 1 below; checkbox progress here drives the <em>Homework</em> tab.
+            <strong>Franchisee Qualification Process.</strong> Fill these in during/after each call. Steps are freely navigable — nothing is locked. All candidate details are entered in Step 1 below; homework the prospect does in the portal shows here as Complete or Incomplete on its own.
           </div>
         </div>
       </div>
@@ -464,22 +475,27 @@ export function ProcessTab({ candidate, teamMembers = [], onSaveProfile, onScore
       <LeadSourceCard candidate={candidate} onSave={onSaveProfile} />
 
 
-      <Accordion type="multiple" defaultValue={STEPS.map((s) => `step-${s.num}`)} className="space-y-2">
+      <Accordion type="multiple" defaultValue={STEPS.map((s) => `step-${s.num}`)} className="space-y-6">
         {STEPS.map((step) => {
           const row = rows[step.num] ?? emptyRow(dbId, step.num);
           const fddSent = fddDelivery?.candidateId === dbId && fddDelivery.sent;
           const postCallState = step.num === 2 ? { ...row.post_call_actions, sent_fdd: fddSent } : row.post_call_actions;
-          const { done, total } = stepProgress(step, { ...row, post_call_actions: postCallState });
-          const pct = total === 0 ? 0 : Math.round((done / total) * 100);
           const portalStep = PORTAL_STEPS.find((s) => s.num === step.num);
           const aliases: Record<string, string> = { rfc_part1: "rfc", review_websites: "explore_sites", rfc_part2: "bg_credit_funding", signed_item23: "item23", personality_profile: "personality" };
           const homeworkItems = step.homework.map((item) => ({ ...item, ...portalStep?.items.find((p) => p.key === (aliases[item.key] ?? item.key)), key: item.key }));
           const homeworkDone = homeworkItems.filter((item) => {
             const portalKey = aliases[item.key] ?? item.key;
             const form = formForItem(step.num, portalKey);
-            if (homeworkData.data?.linked && form) return homeworkData.data.forms.some((f) => f.form_key === form.key && f.status === "submitted");
-            return row.homework[item.key] || homeworkData.data?.ticks.some((tick) => tick.step_num === step.num && tick.item_key === portalKey);
+            return homeworkItemDone({
+              linked: !!homeworkData.data?.linked,
+              hasForm: !!form,
+              formSubmitted: !!form && !!homeworkData.data?.forms.some((f) => f.form_key === form.key && f.status === "submitted"),
+              staffTick: !!row.homework[item.key],
+              portalTick: !!homeworkData.data?.ticks.some((tick) => tick.step_num === step.num && tick.item_key === portalKey),
+            });
           }).map((item) => item.key);
+          const { done, total } = stepProgress(step, { ...row, post_call_actions: postCallState, homework: Object.fromEntries(homeworkDone.map((key) => [key, true])) });
+          const pct = total === 0 ? 0 : Math.round((done / total) * 100);
           const homework = homeworkSummary(homeworkItems, homeworkDone, homeworkData.data?.nextCall ?? null);
           const nextStage = nextProcessStage(step.num, candidate.stage);
 
@@ -487,16 +503,17 @@ export function ProcessTab({ candidate, teamMembers = [], onSaveProfile, onScore
             <AccordionItem
               key={step.num}
               value={`step-${step.num}`}
-              className="rounded-lg border-b-0 bg-white"
-              style={{ border: "1px solid #e3e8ef" }}
+              data-testid={`process-step-${step.num}`}
+              className="overflow-hidden rounded-xl border-b-0 bg-white shadow-md"
+              style={{ border: "2px solid #0A2240" }}
             >
-              <AccordionTrigger className="px-3 py-2.5 hover:no-underline">
+              <AccordionTrigger className="px-4 py-3 text-white hover:no-underline" style={{ backgroundColor: "#0A2240" }}>
                 <div className="flex-1 flex items-center justify-between gap-3 pr-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-[11px] font-semibold rounded px-2 py-0.5" style={{ backgroundColor: "#eef4ff", color: "#174be8" }}>
+                    <span className="shrink-0 rounded-md px-2.5 py-1 text-xs font-bold uppercase tracking-wide" style={{ backgroundColor: "#ffffff", color: "#0A2240" }}>
                       Step {step.num}
                     </span>
-                    <span className="text-sm font-semibold truncate" style={{ color: "#07142f" }}>{step.title}</span>
+                    <span className="truncate text-base font-bold text-white">{step.title}</span>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     {countRedFlags(row.data) > 0 && (
@@ -507,12 +524,12 @@ export function ProcessTab({ candidate, teamMembers = [], onSaveProfile, onScore
                         {countRedFlags(row.data)} flag{countRedFlags(row.data) === 1 ? "" : "s"}
                       </span>
                     )}
-                    {row.completed && <CheckCircle2 size={14} style={{ color: "#20c997" }} />}
-                    <span className="text-[11px]" style={{ color: "#526078" }}>{done}/{total} · {pct}%</span>
+                    {row.completed && <CheckCircle2 size={16} style={{ color: "#4ade80" }} />}
+                    <span className="text-xs font-semibold text-white/90">{done} of {total} done · {pct}%</span>
                   </div>
                 </div>
               </AccordionTrigger>
-              <AccordionContent className="px-4 pb-4">
+              <AccordionContent className="px-4 pb-4 pt-4">
                 <p className="text-xs mb-3" style={{ color: "#526078" }}>{step.goal}</p>
 
                 {step.num === 1 && (
@@ -654,11 +671,20 @@ export function ProcessTab({ candidate, teamMembers = [], onSaveProfile, onScore
                     items={step.homework}
                     state={row.homework}
                     onToggle={(k, v) => toggleChecklist(step.num, "homework", k, v)}
+                    renderStatus={(item) => {
+                      // Portal prospects: the system knows the status, so staff see it instead of a box to tick.
+                      if (homeworkData.isLoading) return <span aria-hidden className="mt-0.5 h-4 w-4 shrink-0 rounded-full border border-dashed border-slate-300" />;
+                      if (!homeworkData.data?.linked) return null;
+                      return homeworkDone.includes(item.key)
+                        ? <span className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold" style={{ backgroundColor: "#dcfce7", color: "#166534" }}><CheckCircle2 size={12} />Complete</span>
+                        : <span className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold" style={{ backgroundColor: "#f1f5f9", color: "#475569" }}><Circle size={12} />Incomplete</span>;
+                    }}
                     headingExtra={<>
                       {homeworkData.isError ? <span className="text-destructive">Couldn’t load homework status</span> : homeworkData.isLoading ? <span className="text-muted-foreground">Loading status…</span> : <>
                         <Badge variant="secondary">{homework.percent}% complete</Badge>
                         {homework.overdue && <Badge variant="destructive">Overdue</Badge>}
                       </>}
+                      {!homeworkData.isLoading && !homeworkData.isError && <span className="font-normal text-xs text-muted-foreground">{homeworkData.data?.linked ? "Updates on its own from the prospect portal" : "No portal login yet, so tick each item by hand"}</span>}
                     </>}
                     renderDetail={(item) => {
                       const rule = homeworkItems.find((i) => i.key === item.key);
@@ -769,6 +795,7 @@ function ChecklistBlock({
   headingExtra,
   leading,
   isReadOnly,
+  renderStatus,
 }: {
   title: string;
   items: { key: string; label: string }[];
@@ -780,16 +807,25 @@ function ChecklistBlock({
   headingExtra?: React.ReactNode;
   leading?: React.ReactNode;
   isReadOnly?: (item: { key: string; label: string }) => boolean;
+  /** When this returns something, it is shown in place of the checkbox (status the system already knows). */
+  renderStatus?: (item: { key: string; label: string }) => React.ReactNode;
 }) {
   return (
-    <div className="mt-3">
-      <div className="flex flex-wrap items-center gap-2 text-xs font-semibold mb-2 text-primary">{title}{headingExtra}</div>
+    <div className="mt-5">
+      {(title || headingExtra) && <div className={SECTION_HEADING} style={{ color: "#0A2240" }}>{title}{headingExtra}</div>}
       <div className="space-y-1.5">
         {leading}
-        {items.map((i) => (
+        {items.map((i) => {
+          const status = renderStatus?.(i);
+          return (
           <div key={i.key} className="text-sm" style={{ color: "#07142f" }}>
             <div className="flex items-start gap-2">
-              <label className="flex items-start gap-2 cursor-pointer flex-1 min-w-0">
+              {status ? (
+                <div className="flex flex-1 min-w-0 flex-wrap items-start gap-2" data-testid={`homework-status-${i.key}`}>
+                  <span className="min-w-0 flex-1">{i.label}</span>
+                  {status}
+                </div>
+              ) : <label className="flex items-start gap-2 cursor-pointer flex-1 min-w-0">
                 <Checkbox
                   checked={!!state?.[i.key]}
                   disabled={isReadOnly?.(i)}
@@ -797,12 +833,13 @@ function ChecklistBlock({
                   className="mt-0.5"
                 />
                 <span>{i.label}</span>
-              </label>
+              </label>}
               {renderAction?.(i)}
             </div>
             {renderDetail?.(i)}
           </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
@@ -866,7 +903,7 @@ function TrialCloseBlock({
   const sub = "ml-6 mt-1.5 space-y-1.5";
   return (
     <div className="mt-3">
-      <div className="text-xs font-semibold mb-2" style={{ color: "#003c7e" }}>Trial Close ({items.length} components)</div>
+      <div className={SECTION_HEADING} style={{ color: "#0A2240" }}>Trial Close ({items.length} components)</div>
       <div className="space-y-2.5">
         {items.map((i) => (
           <div key={i.key} className="text-sm" style={{ color: "#07142f" }}>
@@ -1046,7 +1083,7 @@ function ReferencesBlock({
 }) {
   return (
     <div className="mt-4 rounded-md p-3" style={{ backgroundColor: "#fafbfd", border: "1px solid #e3e8ef" }}>
-      <div className="text-xs font-semibold mb-2" style={{ color: "#003c7e" }}>References</div>
+      <div className={SECTION_HEADING} style={{ color: "#0A2240" }}>References</div>
       <SubmittedReferences key={candidateId} candidateId={candidateId} />
       <div className="space-y-4">
         {[1, 2, 3].map((n) => (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { QUALIFICATION_STEPS } from "../ProcessTab";
+import { QUALIFICATION_STEPS, homeworkItemDone } from "../ProcessTab";
 import { PROCESS_STEP_TITLES } from "@/lib/candidateProcessSteps";
 
 describe("Qualification Process step 2 consolidation", () => {
@@ -60,5 +60,19 @@ describe("Qualification Process step 2 consolidation", () => {
     const step = QUALIFICATION_STEPS.find(({ num }) => num === 3);
     expect(step?.homework.map(({ key }) => key)).toEqual(["facility_form", "references"]);
     expect(step?.homework.map(({ key }) => key)).not.toContain("marketing_plan");
+  });
+});
+describe("Homework status comes from the portal, not a staff tick", () => {
+  const base = { linked: true, hasForm: true, formSubmitted: false, staffTick: false, portalTick: false };
+  it("keeps a portal form incomplete until the prospect submits it, even if staff ticked it", () => {
+    expect(homeworkItemDone({ ...base, staffTick: true })).toBe(false);
+    expect(homeworkItemDone({ ...base, formSubmitted: true })).toBe(true);
+  });
+  it("counts a prospect's own portal tick for items with no form", () => {
+    expect(homeworkItemDone({ ...base, hasForm: false, portalTick: true })).toBe(true);
+    expect(homeworkItemDone({ ...base, hasForm: false })).toBe(false);
+  });
+  it("falls back to the staff tick when the prospect has no portal login", () => {
+    expect(homeworkItemDone({ ...base, linked: false, staffTick: true })).toBe(true);
   });
 });

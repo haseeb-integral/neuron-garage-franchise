@@ -229,7 +229,7 @@ export function FddSentDateField({ candidateDbId, fallbackDate, onMirror, onComp
           readOnly={areaLocked}
           disabled={emailBusy}
           onChange={(e) => setArea(e.target.value)}
-          placeholder="Example: Travis County, Texas"
+          placeholder="Example: The area of Austin, Texas generally known as South Austin"
           className="mt-1 text-sm"
         />
         <div className="text-[11px] mt-1" style={{ color: "#8893a7" }}>

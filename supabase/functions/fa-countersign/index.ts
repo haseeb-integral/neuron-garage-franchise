@@ -9,7 +9,7 @@ import {
 } from '../_shared/faSigning.ts'
 import { FA_FINAL_LAYOUTS, finalDataFrom, longDenverDay, signatureRecord, type SignatureRow, type SignerRow } from '../_shared/faFinalLayout.ts'
 import { sendSignedCopies, type Actor } from '../_shared/faInvites.ts'
-import { buildFinalPdf } from './finalPdf.ts'
+import { buildFinalPdf } from '../_shared/faFinalPdf.ts'
 
 const BUCKET = 'franchise-agreements'
 const json = (b: unknown, status = 200) =>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { countersignedText, countersignerFor, setupFromPacket, signedFileName, type FaSetup } from "../../supabase/functions/_shared/faSigning";
+import { countersignedText, countersignerFor, progressFileName, setupFromPacket, signedFileName, type FaSetup } from "../../supabase/functions/_shared/faSigning";
 import {
-  FA_FINAL_LAYOUTS, SEE_RECORD, finalDataFrom, pdfSafe, signatureRecord, type Measure, type SignatureRow, type SignerRow,
+  FA_FINAL_LAYOUTS, NOT_SIGNED_YET, SEE_RECORD, finalDataFrom, notFinalNote, pdfSafe, signatureRecord, type Measure, type SignatureRow, type SignerRow,
 } from "../../supabase/functions/_shared/faFinalLayout";
 
 const SHA = "0374af33e861410839353e163077e1055039183f30767bc8034014c9f703dd0d";
@@ -106,5 +106,41 @@ describe("small helpers", () => {
   it("setup answers are only read once the prospect has finished them", () => {
     expect(setupFromPacket({ signing_as: "llc" }, {})).toBeNull();
     expect(setupFromPacket({ signing_as: "llc", llc_name: "XYZ LLC", setup_done_at: "x" }, { owners: [me] })?.llc_name).toBe("XYZ LLC");
+  });
+});
+
+describe("the in-progress signed copy", () => {
+  const onlyProspect = [signers[0]];
+  it("prints the prospect's signatures but no Neuron Garage signature and no agreement date", () => {
+    const data = finalDataFrom(llc, onlyProspect, prospectSigs, true)!;
+    expect(data.countersign).toBeNull();
+    expect(data.agreementDate).toBe("");
+    const stamps = FA_FINAL_LAYOUTS[SHA](data, measure);
+    for (const page of [43, 44]) {
+      expect(stamps.some((s) => s.page === page && s.text === "/s/ Susan Doe")).toBe(true);
+      expect(stamps.some((s) => s.page === page && s.text === NOT_SIGNED_YET)).toBe(true);
+    }
+    expect(stamps.some((s) => s.text.includes("Sam Reed"))).toBe(false);
+    expect(stamps.some((s) => s.text === "Member")).toBe(false);
+  });
+  it("is marked not final on the record, with who is still to sign", () => {
+    const lines = signatureRecord({
+      versionLabel: "2026", documentSha256: "ab".repeat(32), pageCount: 49, geographicArea: "South Austin", agreementSentAt: null,
+      agreementDate: "", signers: onlyProspect, signatures: prospectSigs,
+      inProgress: { madeAt: "2026-12-14T19:00:00Z", waitingOn: ["Neuron Garage Franchise Support, LLC (countersignature, signs last)"] },
+    }).map((l) => l.text);
+    expect(lines[0]).toBe("Electronic Signature Record - NOT FINAL");
+    expect(lines.some((t) => t.startsWith("Still waiting for: Neuron Garage Franchise Support, LLC"))).toBe(true);
+    expect(lines.some((t) => t.startsWith("Date of the Agreement: Not set yet"))).toBe(true);
+  });
+  it("the final record and file name never carry the not-final mark", () => {
+    const lines = signatureRecord({
+      versionLabel: "2026", documentSha256: "ab".repeat(32), pageCount: 49, geographicArea: "South Austin", agreementSentAt: null,
+      agreementDate: "December 15, 2026", signers, signatures: [...prospectSigs, ...counterSigs],
+    }).map((l) => l.text);
+    expect(lines.some((t) => /not final/i.test(t))).toBe(false);
+    expect(signedFileName("Susan Doe")).not.toMatch(/NOT-FINAL/);
+    expect(progressFileName("Susan Doe")).toBe("Neuron-Garage-Franchise-Agreement-NOT-FINAL-Susan-Doe.pdf");
+    expect(notFinalNote("December 14, 2026")).toMatch(/^NOT FINAL\./);
   });
 });

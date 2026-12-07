@@ -1,6 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors'
-import { signedFileName } from '../_shared/faSigning.ts'
+import { franchiseeComponents, progressFileName, setupFromPacket, signedFileName } from '../_shared/faSigning.ts'
+import { buildProgressCopy } from '../_shared/faProgressCopy.ts'
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
@@ -44,6 +45,30 @@ Deno.serve(async (req) => {
       const { data: signed, error: uErr } = await admin.storage.from('franchise-agreements').createSignedUrl(p.final_pdf_path, 120, { download: fileName })
       if (uErr || !signed) return json({ error: 'Could not prepare the download. Please try again.' }, 500)
       return json({ url: signed.signedUrl, file_name: fileName })
+    }
+
+    // The in-progress copy: once the prospect has signed all of their own items, and before Neuron Garage countersigns.
+    if (which === 'in_progress') {
+      const { data: p } = await admin.from('fa_packets').select('id, candidate_id, template_id, status, delivery_id, entity, exhibit_c, geographic_area')
+        .eq('candidate_id', candId).in('status', ['sent', 'awaiting_others', 'awaiting_countersign']).maybeSingle()
+      const notYet = () => json({ error: 'Your signed copy opens here after you have signed all of your items.' }, 409)
+      if (!p) return notYet()
+      const setup = setupFromPacket(p.entity, p.exhibit_c)
+      const { data: me } = await admin.from('fa_signers').select('id, name').eq('packet_id', p.id).eq('role', 'franchisee').maybeSingle()
+      if (!setup || !me) return notYet()
+      const { data: mine } = await admin.from('fa_signatures').select('component').eq('signer_id', me.id)
+      const done = (mine ?? []).map((s) => s.component)
+      if (!franchiseeComponents(setup).every((c) => done.includes(c))) return notYet()
+      const built = await buildProgressCopy(admin, p)
+      if (!built.ok) return notYet()
+      const fileName = progressFileName(me.name)
+      const { error: logErr } = await admin.from('fa_events').insert({
+        candidate_id: candId, packet_id: p.id, template_id: p.template_id, signer_id: me.id, event: 'in_progress_copy_downloaded',
+        actor_id: uid, actor_email: email, ip, user_agent,
+        meta: { method: 'portal', file_name: fileName, document_sha256: built.documentSha256, signatures: built.signatures.length, waiting_on: built.waitingOn, size_bytes: built.pdf.byteLength },
+      })
+      if (logErr) return json({ error: 'Could not prepare the download. Please try again.' }, 500)
+      return new Response(built.pdf, { headers: { ...corsHeaders, 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' } })
     }
 
     // Only the newest copy that was confirmed sent to this prospect.

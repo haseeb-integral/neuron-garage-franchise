@@ -8,13 +8,14 @@ export type Measure = (text: string, size: number, italic?: boolean) => number
 export interface SigLine { typed: string; printed: string; date: string }
 
 export interface FinalData {
-  /** The date printed on the first page: the day Neuron Garage countersigned. */
+  /** The date printed on the first page: the day Neuron Garage countersigned. Empty on an in-progress copy. */
   agreementDate: string
   setup: FaSetup
   /** The prospect's own name. */
   franchiseeName: string
   franchisee: Partial<Record<FaComponent, SigLine>>
-  countersign: SigLine
+  /** null only on an in-progress copy, before Neuron Garage has signed. */
+  countersign: SigLine | null
   /** Spouses and partners who signed the consent on Exhibit B. */
   spouses: (SigLine & { of: string })[]
   /** Extra owners who signed the "not married" line on Exhibit B. */
@@ -24,6 +25,10 @@ export interface FinalData {
 }
 
 export const SEE_RECORD = 'See the Electronic Signature Record at the end of this agreement.'
+/** Printed where Neuron Garage signs, on an in-progress copy only. */
+export const NOT_SIGNED_YET = 'Not signed yet by Neuron Garage'
+/** Printed at the top of every page of an in-progress copy. */
+export const notFinalNote = (madeOn: string) => `NOT FINAL. In-progress copy made ${madeOn}. Waiting for other signers and Neuron Garage. This is not the signed agreement.`
 const SIZES = [10, 9, 8, 7, 6]
 
 /** Swap characters the PDF font cannot print, so a name never breaks the file. */
@@ -100,9 +105,11 @@ function layout2026(d: FinalData, measure: Measure): Stamp[] {
   if (llc) put(4, 353, 474.1, 105, d.setup.llc_state)
 
   // Signature page (printed page 40).
-  put(43, 313, 601.3, 203, sig(d.countersign.typed), true)
-  put(43, 323, 573.7, 195, FA_COUNTERSIGN_TITLE)
-  put(43, 323, 546.1, 195, d.countersign.date)
+  if (d.countersign) {
+    put(43, 313, 601.3, 203, sig(d.countersign.typed), true)
+    put(43, 323, 573.7, 195, FA_COUNTERSIGN_TITLE)
+    put(43, 323, 546.1, 195, d.countersign.date)
+  } else put(43, 313, 601.3, 203, NOT_SIGNED_YET)
   const sp = d.franchisee.signature_page
   if (sp) {
     put(43, 294, 490.9, 225, party)
@@ -112,9 +119,11 @@ function layout2026(d: FinalData, measure: Measure): Stamp[] {
   }
 
   // Exhibit A.
-  put(44, 103, 410.5, 195, sig(d.countersign.typed), true)
-  put(44, 160, 384.6, 145, `${d.countersign.printed}, ${FA_COUNTERSIGN_TITLE}`)
-  put(44, 115, 358.9, 180, d.countersign.date)
+  if (d.countersign) {
+    put(44, 103, 410.5, 195, sig(d.countersign.typed), true)
+    put(44, 160, 384.6, 145, `${d.countersign.printed}, ${FA_COUNTERSIGN_TITLE}`)
+    put(44, 115, 358.9, 180, d.countersign.date)
+  } else put(44, 103, 410.5, 195, NOT_SIGNED_YET)
   const ea = d.franchisee.exhibit_a
   if (ea) {
     put(44, 314.6, 438.1, 225, party)
@@ -205,13 +214,16 @@ export interface SignatureRow {
 
 const line = (s: SignatureRow): SigLine => ({ typed: String(s.fields?.typed_name ?? s.signer_name), printed: s.signer_name, date: longDenverDay(s.signed_at) })
 
-/** null when the countersignature or the prospect is missing, so nothing half-signed can be printed. */
-export function finalDataFrom(setup: FaSetup, signers: SignerRow[], signatures: SignatureRow[]): FinalData | null {
+/**
+ * null when the countersignature or the prospect is missing, so nothing half-signed can be printed as final.
+ * inProgress is only for the marked "not final" copy: it allows a missing countersignature and leaves the agreement date blank.
+ */
+export function finalDataFrom(setup: FaSetup, signers: SignerRow[], signatures: SignatureRow[], inProgress = false): FinalData | null {
   const byId = new Map(signers.map((s) => [s.id, s]))
   const franchiseeSigner = signers.find((s) => s.role === 'franchisee')
   const ordered = [...signatures].sort((a, b) => a.signed_at.localeCompare(b.signed_at))
   const counter = ordered.find((s) => byId.get(s.signer_id)?.role === 'franchisor' && s.component === 'signature_page')
-  if (!franchiseeSigner || !counter) return null
+  if (!franchiseeSigner || (!counter && !inProgress)) return null
   const franchisee: FinalData['franchisee'] = {}
   const spouses: FinalData['spouses'] = [], unmarriedOwners: SigLine[] = [], ownerGuarantors: SigLine[] = []
   for (const s of ordered) {
@@ -224,7 +236,7 @@ export function finalDataFrom(setup: FaSetup, signers: SignerRow[], signatures: 
     else if (signer.role === 'owner' && s.component === 'exhibit_d') ownerGuarantors.push(line(s))
   }
   return {
-    agreementDate: longDenverDay(counter.signed_at), setup, franchiseeName: franchiseeSigner.name, franchisee, countersign: line(counter),
+    agreementDate: counter ? longDenverDay(counter.signed_at) : '', setup, franchiseeName: franchiseeSigner.name, franchisee, countersign: counter ? line(counter) : null,
     spouses, unmarriedOwners, guarantors: [...(franchisee.exhibit_d ? [franchisee.exhibit_d] : []), ...ownerGuarantors],
   }
 }
@@ -244,13 +256,20 @@ const stamp = (iso: string) =>
 export function signatureRecord(input: {
   versionLabel: string; documentSha256: string; pageCount: number; geographicArea: string; agreementSentAt: string | null
   agreementDate: string; signers: SignerRow[]; signatures: SignatureRow[]
+  /** Only for the marked in-progress copy: when it was made and who still has to sign. */
+  inProgress?: { madeAt: string; waitingOn: string[] }
 }): RecordLine[] {
   const byId = new Map(input.signers.map((s) => [s.id, s]))
   const out: RecordLine[] = [
-    { text: 'Electronic Signature Record', style: 'title' },
+    { text: input.inProgress ? 'Electronic Signature Record - NOT FINAL' : 'Electronic Signature Record', style: 'title' },
     { text: 'Neuron Garage Franchise Agreement', style: 'heading' },
+    ...(input.inProgress ? [
+      { text: `This is an in-progress copy made on ${stamp(input.inProgress.madeAt)}. It is not the signed agreement. The agreement is final only after every person below has signed and Neuron Garage has countersigned.`, style: 'body' as const },
+      { text: `Still waiting for: ${input.inProgress.waitingOn.join('; ') || 'Neuron Garage Franchise Support, LLC (countersignature)'}`, style: 'body' as const },
+      { text: '', style: 'gap' as const },
+    ] : []),
     { text: `Agreement version: ${input.versionLabel}`, style: 'body' },
-    { text: `Date of the Agreement: ${input.agreementDate}`, style: 'body' },
+    { text: `Date of the Agreement: ${input.agreementDate || 'Not set yet. It will be the day Neuron Garage countersigns.'}`, style: 'body' },
     { text: `Geographic Area (Exhibit A): ${input.geographicArea}`, style: 'body' },
     { text: `Document every signer was shown: ${input.pageCount} pages, SHA-256 fingerprint ${input.documentSha256}`, style: 'body' },
     ...(input.agreementSentAt ? [{ text: `That document was emailed to the franchisee on ${stamp(input.agreementSentAt)}`, style: 'body' as const }] : []),

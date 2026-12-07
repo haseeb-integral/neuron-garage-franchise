@@ -268,7 +268,13 @@ export function setupFromPacket(entityRaw: unknown, exhibitCRaw: unknown): FaSet
 
 /** How long a signer's private download link for the signed agreement works. */
 export const FA_COPY_LINK_DAYS = 30
+const fileSafe = (name: string) => name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '')
 export const signedFileName = (franchiseeName: string) => {
-  const safe = franchiseeName.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '')
+  const safe = fileSafe(franchiseeName)
   return `Neuron-Garage-Franchise-Agreement-Signed${safe ? `-${safe}` : ''}.pdf`
+}
+/** The in-progress copy says "NOT-FINAL" in its name, so it is never confused with the signed agreement. */
+export const progressFileName = (franchiseeName: string) => {
+  const safe = fileSafe(franchiseeName)
+  return `Neuron-Garage-Franchise-Agreement-NOT-FINAL${safe ? `-${safe}` : ''}.pdf`
 }

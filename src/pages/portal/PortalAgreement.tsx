@@ -21,7 +21,7 @@ import { signingClosedNote } from "@/lib/franchiseAgreement";
 import { signingProgress } from "@/lib/signingFlow";
 import logo from "@/assets/neuron-garage-logo.png";
 import {
-  setupProblems, typedNameMatches, type FaComponent, type FaOwner, type FaPerson, type FaSetup,
+  setupProblems, typedNameMatches, type FaComponent, type FaOwner, type FaPerson, type FaSetup, progressFileName,
 } from "../../../supabase/functions/_shared/faSigning";
 
 const STATE_ABBRS = [...new Set(Object.values(US_STATE_NAME_TO_ABBR))].sort();
@@ -66,6 +66,17 @@ async function downloadSigned() {
   const a = document.createElement("a");
   a.href = url; a.download = res.file_name ?? "Neuron-Garage-Franchise-Agreement-Signed.pdf"; a.click();
   URL.revokeObjectURL(url);
+}
+
+/** The in-progress copy: the prospect's own signatures on the sent agreement, marked "not final". Built fresh and logged on each download. */
+async function downloadInProgress(signerName: string) {
+  const { data, error } = await supabase.functions.invoke("portal-fa-download", { body: { which: "in_progress" } });
+  if (error || !(data instanceof Blob)) throw new Error("Your signed copy could not be made. Please try again.");
+  const url = URL.createObjectURL(new Blob([data], { type: "application/pdf" }));
+  const a = document.createElement("a");
+  a.href = url; a.download = progressFileName(signerName);
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
 // Plain-word wording approved by Sam Reed on Dec 7, 2026 (friendlier signing for first-time signers).
@@ -218,6 +229,17 @@ export default function PortalAgreement() {
               <p>Here is what happens next. {d.others.length
                 ? `${d.others.map((o) => o.name).join(" and ")} will sign through a private emailed link. Then Neuron Garage adds the final company signature.`
                 : "Neuron Garage adds the final company signature."} We will email you when the fully signed copy is ready. You do not need to do anything else right now.</p>
+              <div className="pt-2 space-y-2">
+                <Button className="bg-portal-navy text-portal-navy-foreground hover:bg-portal-navy/90" disabled={busy} data-testid="fa-download-in-progress" onClick={async () => {
+                  setBusy(true);
+                  try { await downloadInProgress(d.signer.name); toast.success("Your download has started", { description: "Check your Downloads folder." }); }
+                  catch (e) { toast.error("That did not work", { description: e instanceof Error ? e.message : "Please try again." }); }
+                  finally { setBusy(false); }
+                }}>
+                  {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Download your signed copy
+                </Button>
+                <p className="text-muted-foreground">This copy shows your signatures and details on the agreement we sent you. It is marked "Not final" because Neuron Garage has not signed yet. The final copy comes after that.</p>
+              </div>
             </div>}
             {!allSigned && closedNote && <GateNote text={closedNote} />}
 

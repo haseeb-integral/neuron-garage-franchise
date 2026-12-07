@@ -1,14 +1,17 @@
-// Builds the fully signed agreement: the exact finished copy every signer was shown, with the signatures
+// Builds the signed agreement (the final file, or a marked in-progress copy): the exact finished copy every signer was shown, with the signatures
 // printed in their places, followed by the Electronic Signature Record.
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'npm:pdf-lib@1.17.1'
-import { FA_FINAL_LAYOUTS, pdfSafe, wrapText, type FinalData, type Measure, type RecordLine } from '../_shared/faFinalLayout.ts'
+import { FA_FINAL_LAYOUTS, pdfSafe, wrapText, type FinalData, type Measure, type RecordLine } from './faFinalLayout.ts'
 
 const INK = rgb(0.04, 0.16, 0.5)
 const BLACK = rgb(0, 0, 0)
 const GREY = rgb(0.35, 0.35, 0.35)
+const RED = rgb(0.75, 0.1, 0.1)
 
 /** Returns null when this agreement version has no signature placement set up. */
-export async function buildFinalPdf(source: ArrayBuffer | Uint8Array, templateSha256: string, data: FinalData, record: RecordLine[]): Promise<Uint8Array | null> {
+export async function buildFinalPdf(source: ArrayBuffer | Uint8Array, templateSha256: string, data: FinalData, record: RecordLine[],
+  /** Set only for an in-progress copy. This note is printed in red at the top of every page, so it cannot pass as the final file. */
+  notFinal?: string): Promise<Uint8Array | null> {
   const layout = FA_FINAL_LAYOUTS[templateSha256]
   if (!layout) return null
   const doc = await PDFDocument.load(source)
@@ -50,6 +53,15 @@ export async function buildFinalPdf(source: ArrayBuffer | Uint8Array, templateSh
     p.drawText('Electronic Signature Record - Neuron Garage Franchise Agreement', { x: M, y: H - M + 4, size: 8, font: plain, color: GREY })
     p.drawText(pdfSafe(`Record page ${i + 1} of ${pages.length}`), { x: M, y: M - 14, size: 8, font: plain, color: GREY })
   })
-  doc.setTitle('Neuron Garage Franchise Agreement - Fully Signed')
+  if (notFinal) {
+    const note = pdfSafe(notFinal)
+    for (const p of doc.getPages()) {
+      const { width, height } = p.getSize()
+      let size = 8
+      while (size > 5 && bold.widthOfTextAtSize(note, size) > width - 48) size -= 0.5
+      p.drawText(note, { x: (width - bold.widthOfTextAtSize(note, size)) / 2, y: height - 16, size, font: bold, color: RED })
+    }
+  }
+  doc.setTitle(notFinal ? 'Neuron Garage Franchise Agreement - NOT FINAL (in-progress copy)' : 'Neuron Garage Franchise Agreement - Fully Signed')
   return await doc.save()
 }

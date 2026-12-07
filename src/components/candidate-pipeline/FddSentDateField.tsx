@@ -57,7 +57,10 @@ export function FddSentDateField({ candidateDbId, fallbackDate, onMirror, onComp
   const [copies, setCopies] = useState<FinishedCopy[]>([]);
   const [copyError, setCopyError] = useState(false);
   const lastSentCopy = copies.find((c) => c.status === "sent");
-  const withAgreement = area.trim().length > 0;
+  // Once a finished agreement has been emailed, its Exhibit A is locked. A new copy (and a new 7 days) is made only when staff choose to change it.
+  const [areaUnlocked, setAreaUnlocked] = useState(false);
+  const areaLocked = !!lastSentCopy && !areaUnlocked;
+  const withAgreement = area.trim().length > 0 && !areaLocked;
 
   const downloadCopy = async (copy: FinishedCopy) => {
     try {
@@ -136,7 +139,7 @@ export function FddSentDateField({ candidateDbId, fallbackDate, onMirror, onComp
     ]);
     setCopyError(!!copiesError);
     setCopies((sentCopies ?? []) as FinishedCopy[]);
-    setArea((current) => current || sentCopies?.[0]?.geographic_area || draft?.geographic_area || "");
+    setArea((current) => current || sentCopies?.find((c) => c.status === "sent")?.geographic_area || sentCopies?.[0]?.geographic_area || draft?.geographic_area || "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [candidateDbId]);
 
@@ -175,6 +178,7 @@ export function FddSentDateField({ candidateDbId, fallbackDate, onMirror, onComp
         if (statusError) throw statusError;
         if (send?.status === "sent") {
           setSendStatus(faDeliveryId ? "FDD and finished agreement sent" : "FDD email sent");
+          setAreaUnlocked(false);
           await load();
           toast.success(faDeliveryId ? "FDD and finished agreement sent. The dates and versions are saved." : "FDD email sent. The date and version are saved.");
           return;
@@ -220,7 +224,8 @@ export function FddSentDateField({ candidateDbId, fallbackDate, onMirror, onComp
           id={`fa-area-${candidateDbId}`}
           rows={3}
           maxLength={AREA_MAX}
-          value={area}
+          value={areaLocked ? lastSentCopy!.geographic_area : area}
+          readOnly={areaLocked}
           disabled={emailBusy}
           onChange={(e) => setArea(e.target.value)}
           placeholder="Example: Travis County, Texas"
@@ -230,11 +235,20 @@ export function FddSentDateField({ candidateDbId, fallbackDate, onMirror, onComp
           This text is printed on Exhibit A. The prospect gets the finished agreement in the same email as the FDD.
           They must have it for at least 7 days before signing.
         </div>
-        {!withAgreement && (
+        {areaLocked && (
+          <div className="text-[11px] mt-1 font-semibold" style={{ color: "#526078" }} data-testid="fdd-area-locked">
+            Locked. This Exhibit A was already emailed in the finished agreement. Emailing the FDD again does not send a new agreement, and the 7 days keep counting.{" "}
+            <button type="button" className="underline" onClick={() => { setArea(lastSentCopy!.geographic_area); setAreaUnlocked(true); }}>Change it</button>
+          </div>
+        )}
+        {!withAgreement && !areaLocked && (
           <div className="text-[11px] mt-1 font-semibold" style={{ color: "#b45309" }}>No Geographic Area typed. Only the FDD will be emailed, and the 7-day agreement clock will not start.</div>
         )}
-        {withAgreement && lastSentCopy && lastSentCopy.geographic_area !== area.trim() && (
-          <div className="text-[11px] mt-1 font-semibold" style={{ color: "#b45309" }}>The area is different from the copy already sent. Sending again gives the prospect a new finished agreement, and the 7 days start over.</div>
+        {withAgreement && lastSentCopy && (
+          <div className="text-[11px] mt-1 font-semibold" style={{ color: "#b45309" }}>
+            A finished agreement was already sent. Sending now gives the prospect a new finished agreement, and the 7 days start over.{" "}
+            <button type="button" className="underline" onClick={() => setAreaUnlocked(false)}>Keep the sent version</button>
+          </div>
         )}
         {copyError && <div className="text-[11px] mt-1 font-semibold" style={{ color: "#b45309" }}>Couldn’t load the finished agreement records. Reopen this card to try again.</div>}
         {lastSentCopy && (

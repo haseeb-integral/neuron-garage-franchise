@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
-import { getPortalForm, isShown, isRequired, missingRequired, formProgress, signatureMatches, submissionForm } from "@/lib/portalForms/logic";
+import { getPortalForm, isShown, isRequired, missingRequired, formProgress, signatureMatches, submissionForm, savedDraftReady } from "@/lib/portalForms/logic";
 import { applyZipPlace, lookupZip } from "@/lib/portalForms/zipLookup";
 import { formatFddIssuance } from "@/lib/portalForms/item23";
 import { buildPrefill, hiddenKnownKeys, type KnownProfile } from "@/lib/portalForms/prefill";
@@ -97,7 +97,7 @@ export default function PortalForm() {
   const [hidden, setHidden] = useState<Set<string>>(new Set());
 
   useEffect(() => {
-    if (ready || !form || row.isLoading || !row.isFetched || profile.isLoading || (form.key !== "rfc" && rfc.isLoading)) return;
+    if (ready || !form || !savedDraftReady(row) || profile.isLoading || (form.key !== "rfc" && (rfc.isLoading || rfc.isFetching))) return;
     const saved: Answers = { ...(row.data?.answers as Answers | undefined) };
     const base = row.data?.status === "submitted" ? saved
       : buildPrefill(form, saved, profile.data ?? (path.data ? { first_name: path.data.first_name } : null), (rfc.data?.answers as Answers | undefined) ?? null, user?.email);
@@ -105,7 +105,7 @@ export default function PortalForm() {
     setAnswers(base);
     setSection(Math.min(row.data?.last_section ?? 0, form.sections.length));
     setReady(true);
-  }, [ready, form, row.isLoading, row.isFetched, row.data, path.data, user, profile.isLoading, profile.data, rfc.isLoading, rfc.data]);
+  }, [ready, form, row.isLoading, row.isFetched, row.isFetching, row.data, rfc.isFetching, path.data, user, profile.isLoading, profile.data, rfc.isLoading, rfc.data]);
 
   const locked = row.data?.status === "submitted";
 
@@ -124,6 +124,8 @@ export default function PortalForm() {
     dirty.current = false;
     setSave("saved");
     setSavedAt(new Date());
+    // Keep the remembered copy in step with what was just saved, so coming back never shows older answers.
+    qc.setQueryData(["portal-form", portalCandidateId, formKey], (old: typeof row.data) => old ? { ...old, answers: a as never, last_section: sec } : old);
     if (!row.data?.id) qc.invalidateQueries({ queryKey: ["portal-form", portalCandidateId, formKey] });
     qc.invalidateQueries({ queryKey: ["portal-forms", portalCandidateId] });
   };

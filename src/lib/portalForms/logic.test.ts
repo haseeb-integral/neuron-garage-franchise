@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { RFC_FORM } from "./rfc";
 import { REFERENCES_FORM } from "./references";
-import { missingRequired, formProgress, signatureMatches, submissionForm, formForItem } from "./logic";
+import { missingRequired, formProgress, signatureMatches, submissionForm, formForItem, savedDraftReady } from "./logic";
 
 describe("portal form rules", () => {
   it("optional boxes like Preferred Name are not required", () => {
@@ -53,5 +53,11 @@ describe("portal form rules", () => {
     const v3 = submissionForm(RFC_FORM, "3");
     expect(v3.sections.flatMap((s) => s.fields ?? []).some((f) => f.key === "partner_email")).toBe(false);
     expect(missingRequired(v3, { marital: "Married" }).some((m) => m.label.startsWith("Spouse/Partner"))).toBe(false);
+  });
+  it("a returning prospect sees the latest saved answers, not an older remembered copy", () => {
+    // Coming back to a form: an older copy is on hand while the fresh read is still running.
+    expect(savedDraftReady({ isLoading: false, isFetched: true, isFetching: true })).toBe(false);
+    expect(savedDraftReady({ isLoading: false, isFetched: true, isFetching: false })).toBe(true);
+    expect(savedDraftReady({ isLoading: true, isFetched: false, isFetching: true })).toBe(false);
   });
 });

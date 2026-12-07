@@ -74,3 +74,7 @@ export function signatureMatches(typed: string, first: unknown, last: unknown): 
 }
 
 export const sectionHasRepeater = (s: FormSection) => !!s.repeater;
+
+/** Saved answers may fill the form only after a fresh read finishes; a remembered older copy would hide the latest save. */
+export const savedDraftReady = (q: { isLoading: boolean; isFetched: boolean; isFetching: boolean }) =>
+  !q.isLoading && q.isFetched && !q.isFetching;

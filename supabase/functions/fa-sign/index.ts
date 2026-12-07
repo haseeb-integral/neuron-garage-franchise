@@ -1,3 +1,4 @@
+import { agreementWaitGate, waitOverrideRecord } from '../_shared/faSigning.ts'
 // The prospect's side of franchise agreement signing. Prospect portal session only.
 // Every step writes an append-only audit event; signatures are insert-only.
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
@@ -144,7 +145,7 @@ Deno.serve(async (req) => {
       if (sErr.code === 'P0001') return json({ error: 'You cannot sign yet. The waiting period is not over.' }, 409)
       throw new Error(`signature insert failed: ${sErr.code}`)
     }
-    await log('signed', { component: body.component, document_sha256: ctx.copy.file_sha256, signer_name: body.printed_name, typed_name: body.typed_name })
+    await log('signed', { component: body.component, document_sha256: ctx.copy.file_sha256, signer_name: body.printed_name, typed_name: body.typed_name, ...(ctx.waitOverride ? { wait_override: ctx.waitOverride } : {}) })
 
     const done = new Set([...ctx.signatures.map((s) => s.component), body.component])
     if (required.every((c) => done.has(c))) {
@@ -180,7 +181,7 @@ async function load(admin: SupabaseClient, candidateId: string) {
     packet.delivery_id
       ? admin.from('fa_deliveries').select('id, bucket_path, file_name, file_sha256, template_sha256, page_count, sent_at, status').eq('id', packet.delivery_id).maybeSingle()
       : Promise.resolve({ data: null }),
-    admin.from('candidate_compliance').select('fdd_sent_at, fdd_received_at, compliance_override').eq('candidate_id', candidateId).maybeSingle(),
+    admin.from('candidate_compliance').select('fdd_sent_at, fdd_received_at, compliance_override, override_reason, override_by, override_at').eq('candidate_id', candidateId).maybeSingle(),
     admin.from('candidates').select('first_name, last_name, mailing_street, mailing_city, mailing_state, mailing_zip, spouse_name, spouse_email').eq('id', candidateId).maybeSingle(),
     admin.from('candidate_portal_forms').select('answers').eq('candidate_id', candidateId).eq('form_key', 'rfc').eq('status', 'submitted').maybeSingle(),
   ])
@@ -202,8 +203,10 @@ async function load(admin: SupabaseClient, candidateId: string) {
   const fddEarliest = fddEarliestSigningDay(comp?.fdd_sent_at, comp?.fdd_received_at)
   const gates = {
     fdd: { ok: comp?.compliance_override === true || fddWaitOver(fddEarliest), earliest: fddEarliest },
-    agreement: { ok: !!agreementEarliest && denverToday() >= agreementEarliest, earliest: agreementEarliest },
+    // The admin compliance override skips both waits for this one prospect.
+    agreement: agreementWaitGate(agreementEarliest, denverToday(), comp?.compliance_override === true),
   }
+  const waitOverride = gates.agreement.overridden ? waitOverrideRecord(comp, agreementEarliest) : null
 
   // "Is this still right?": what we already know about a spouse or partner. Staff-typed wins over the form.
   const a = (rfc?.answers ?? {}) as Record<string, unknown>
@@ -218,7 +221,7 @@ async function load(admin: SupabaseClient, candidateId: string) {
   }
   const meta = (consentRow?.meta ?? {}) as Record<string, unknown>
   const consent = consentRow ? { at: consentRow.at as string, text: String(meta.consent_text ?? ''), version: String(meta.consent_version ?? '') } : null
-  return { packet, signer, signatures: sigs ?? [], consent, copy: sentCopy, setup, gates, prefill }
+  return { packet, signer, signatures: sigs ?? [], consent, copy: sentCopy, setup, gates, prefill, waitOverride }
 }
 
 /** What the signing screen needs. Never includes staff notes or other candidates' data. */

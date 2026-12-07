@@ -1,3 +1,4 @@
+import { waitOverrideRecord } from '../_shared/faSigning.ts'
 // Staff-only actions for franchise agreement e-signing. Every change writes an append-only audit event.
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors'
@@ -204,7 +205,16 @@ Deno.serve(async (req) => {
       if (!copy) return json({ error: 'Email the finished agreement (with Exhibit A filled in) from Step 2 first. The prospect must have it for 7 days before signing.' }, 409)
       if (copy.template_sha256 !== packet.template_sha256 || copy.geographic_area !== normalizeArea(packet.geographic_area))
         return json({ error: 'The Geographic Area or agreement version is different from the finished agreement that was emailed. Email a new finished agreement from Step 2. The 7 days start again.' }, 409)
+      // An admin's compliance override (with its saved reason) skips the 7-day count for this one prospect.
+      // The exact-copy checks above still apply.
+      let waitOverride: ReturnType<typeof waitOverrideRecord> = null
       if (!copy.wait_over) {
+        const { data: comp, error: oErr } = await admin.from('candidate_compliance')
+          .select('compliance_override, override_reason, override_by, override_at').eq('candidate_id', packet.candidate_id).maybeSingle()
+        if (oErr) throw new Error(`override lookup failed: ${oErr.code}`)
+        waitOverride = waitOverrideRecord(comp, copy.earliest_signing_date)
+      }
+      if (!copy.wait_over && !waitOverride) {
         const day = new Date(`${copy.earliest_signing_date}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' })
         return json({ error: `The prospect must have the finished agreement for 7 days. Signing can open on ${day}.` }, 409)
       }
@@ -215,7 +225,7 @@ Deno.serve(async (req) => {
       if (!sent) return json({ error: 'This agreement was already sent.' }, 409)
       const { error: sErr } = await admin.from('fa_signers').insert({ packet_id: packet.id, role: 'franchisee', name, email: cand.email.trim().toLowerCase() })
       if (sErr) throw new Error(`signer insert failed: ${sErr.code}`)
-      await log('sent', { packet_id: packet.id, candidate_id: packet.candidate_id, template_id: packet.template_id }, { geographic_area: packet.geographic_area, template_sha256: packet.template_sha256, franchisee_email: cand.email, delivery_id: copy.delivery_id, finished_copy_sha256: copy.file_sha256, finished_copy_sent_at: copy.sent_at, earliest_signing_date: copy.earliest_signing_date })
+      await log('sent', { packet_id: packet.id, candidate_id: packet.candidate_id, template_id: packet.template_id }, { geographic_area: packet.geographic_area, template_sha256: packet.template_sha256, franchisee_email: cand.email, delivery_id: copy.delivery_id, finished_copy_sha256: copy.file_sha256, finished_copy_sent_at: copy.sent_at, earliest_signing_date: copy.earliest_signing_date, ...(waitOverride ? { wait_override: waitOverride } : {}) })
       return json({ packet: sent })
     }
 

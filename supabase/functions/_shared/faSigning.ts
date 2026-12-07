@@ -113,6 +113,26 @@ export function fddEarliestSigningDay(sentAt: string | null | undefined, receive
 }
 export const fddWaitOver = (earliest: string | null, now: Date = new Date()) => !!earliest && now.toISOString().slice(0, 10) >= earliest
 
+/**
+ * The 7-day finished-agreement wait, with the admin compliance override.
+ * The override only skips the day count. It never stands in for a missing sent copy (no earliest day).
+ * Mirrors the database guard enforce_fa_seven_day_wait().
+ */
+export function agreementWaitGate(earliest: string | null | undefined, today: string, override: boolean) {
+  const day = earliest ?? ''
+  const waitOver = !!day && today >= day
+  return { ok: !!day && (waitOver || override), earliest: day, overridden: !!day && !waitOver && override }
+}
+
+export interface ComplianceOverrideRow {
+  compliance_override?: boolean | null; override_reason?: string | null; override_by?: string | null; override_at?: string | null
+}
+/** What gets saved with a send or signature that used the override: who, when, why, and the day skipped. */
+export function waitOverrideRecord(comp: ComplianceOverrideRow | null | undefined, earliest: string) {
+  if (comp?.compliance_override !== true) return null
+  return { reason: comp.override_reason ?? null, set_by: comp.override_by ?? null, set_at: comp.override_at ?? null, earliest_signing_date: earliest }
+}
+
 const people = (rows: FaPerson[], withPercent = false) =>
   rows.map((r) => `  - ${t(r.name)} | ${t(r.address)} | ${t(r.title)}${withPercent ? ` | ${Number((r as FaOwner).percent)}%` : ''}`).join('\n')
 

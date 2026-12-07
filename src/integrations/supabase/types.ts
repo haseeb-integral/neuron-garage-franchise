@@ -5056,6 +5056,7 @@ export type Database = {
           wait_over: boolean
         }[]
       }
+      fa_wait_overridden: { Args: { _candidate_id: string }; Returns: boolean }
       fdd_effective_date: {
         Args: { _received: string; _sent: string }
         Returns: string

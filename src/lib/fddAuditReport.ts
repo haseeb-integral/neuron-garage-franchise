@@ -4,6 +4,7 @@ export interface AuditCandidate { id: string; first_name: string | null; last_na
 export interface AuditCompliance {
   candidate_id: string; fdd_sent_at: string | null; fdd_received_at: string | null;
   fa_signed_at: string | null; fdd_file_id: string | null;
+  compliance_override?: boolean | null; override_reason?: string | null; override_by?: string | null; override_at?: string | null;
 }
 export interface AuditSend {
   id?: string;
@@ -29,7 +30,36 @@ export interface AuditAgreementDelivery {
 }
 export interface AuditAgreementSignature {
   packet_id: string; signer_id: string; component: string; signed_at: string; signer_name: string; document_sha256: string;
+  /** Saved signature details. The database stamps wait_override here when a signature is saved before the 7 days are over. */
+  fields?: unknown;
 }
+/** A saved agreement audit event. Only "sent" (sent for signing) is read, for its wait_override record. */
+export interface AuditAgreementEvent { packet_id: string | null; event: string; at: string; actor_email: string | null; meta?: unknown }
+interface WaitOverride { reason?: string | null; set_by?: string | null; set_at?: string | null; earliest_signing_date?: string | null }
+
+/** Fully signed in fewer days than this after the FDD was sent is shown in red on the screen and in the PDF. */
+export const SHORT_INTERVAL_DAYS = 14;
+export const isShortInterval = (days: number | null | undefined) => days != null && !Number.isNaN(days) && days < SHORT_INTERVAL_DAYS;
+
+/** Reads every row in pages with a stable order, so a long table is never cut short. */
+export async function readAllPages<T>(
+  page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>, size = 1000,
+): Promise<T[]> {
+  const out: T[] = [];
+  for (let from = 0; ; from += size) {
+    const { data, error } = await page(from, from + size - 1);
+    if (error) throw error;
+    out.push(...(data ?? []));
+    if ((data?.length ?? 0) < size) return out;
+  }
+}
+
+function waitOverrideOf(saved: unknown): WaitOverride | null {
+  const o = saved && typeof saved === "object" ? (saved as Record<string, unknown>).wait_override : null;
+  return o && typeof o === "object" ? (o as WaitOverride) : null;
+}
+const overrideWho = (o: WaitOverride) =>
+  `reason "${o.reason || "not recorded"}"; turned on by ${o.set_by || "unknown"}${o.set_at ? ` at ${o.set_at}` : ""}`;
 export interface AuditAgreementSigner { id: string; packet_id: string; role: string }
 export interface AuditAgreementTemplate { id: string; version_label: string }
 
@@ -44,6 +74,8 @@ export interface AuditRow {
   agreementSentDate: string; agreementSendProof: string; agreementFingerprint: string; finalFingerprint: string;
   prospectSignedDate: string; prospectSignature: string; countersigner: string; agreementSignatureProof: string;
   daysAgreementSentToProspectSigned: number | null;
+  /** Where the admin compliance override was used or is on. Empty when it was not. */
+  complianceOverride: string;
 }
 
 /** Agreement evidence uses the same Denver calendar as agreement signing. */
@@ -84,7 +116,7 @@ export function buildAuditRows(input: {
   signatures: AuditSignature[]; fddFiles: AuditFddFile[]; proofFiles: AuditProofFile[];
   agreementPackets?: AuditAgreementPacket[]; agreementDeliveries?: AuditAgreementDelivery[];
   agreementSignatures?: AuditAgreementSignature[]; agreementSigners?: AuditAgreementSigner[];
-  agreementTemplates?: AuditAgreementTemplate[];
+  agreementTemplates?: AuditAgreementTemplate[]; agreementEvents?: AuditAgreementEvent[];
 }): AuditRow[] {
   const files = new Map(input.fddFiles.map((f) => [f.id, f]));
   const comp = new Map(input.compliance.map((c) => [c.candidate_id, c]));
@@ -145,6 +177,8 @@ export function buildAuditRows(input: {
       agreementFingerprint: "", finalFingerprint: "", prospectSignedDate: "", prospectSignature: "",
       countersigner: "", agreementSignatureProof: proofs.filter((p) => p.category === "fa_proof").map((p) => `Staff proof file: ${p.file_name}`).join("; "),
       daysAgreementSentToProspectSigned: null,
+      complianceOverride: cc?.compliance_override
+        ? `Override is on now: ${overrideWho({ reason: cc.override_reason, set_by: cc.override_by, set_at: cc.override_at })}` : "",
     });
     const baseRow = rows.pop();
     if (!baseRow) continue;
@@ -163,6 +197,20 @@ export function buildAuditRows(input: {
       const prospectDay = agreementAuditDay(prospect?.signed_at);
       const sentDay = accepted ? agreementAuditDay(delivery?.sent_at) : "";
       const signedDay = agreementAuditDay(packet.countersigned_at);
+      // Where the override let this agreement move before the 7 days were over, from the saved records only.
+      const earlySend = (input.agreementEvents ?? []).find((e) => e.packet_id === packet.id && e.event === "sent" && waitOverrideOf(e.meta));
+      const earlySigs = signatures.filter((s) => waitOverrideOf(s.fields));
+      const overrideParts: string[] = [];
+      if (earlySend) {
+        const o = waitOverrideOf(earlySend.meta)!;
+        overrideParts.push(`Sent for signing before the 7 days were over, at ${earlySend.at}${earlySend.actor_email ? ` by ${earlySend.actor_email}` : ""}${o.earliest_signing_date ? ` (signing would have opened ${o.earliest_signing_date})` : ""}; ${overrideWho(o)}`);
+      }
+      if (earlySigs.length) {
+        const o = waitOverrideOf(earlySigs[0].fields)!;
+        overrideParts.push(`${earlySigs.length} of ${signatures.length} signatures saved before the 7 days were over${o.earliest_signing_date ? ` (signing would have opened ${o.earliest_signing_date})` : ""}: ${earlySigs.map((s) => `${s.signer_name} ${s.signed_at}`).join(", ")}; ${overrideWho(o)}`);
+      }
+      if (!overrideParts.length) overrideParts.push("Not used for this agreement's 7-day wait");
+      if (baseRow.complianceOverride) overrideParts.push(baseRow.complianceOverride);
       const proof = [
         `Completed packet ${packet.id}`,
         counter ? `Countersigned /s/ ${counter.signer_name} at ${counter.signed_at}` : "Countersignature record missing",
@@ -180,6 +228,7 @@ export function buildAuditRows(input: {
         prospectSignedDate: prospectDay, prospectSignature: prospect ? `/s/ ${prospect.signer_name} — ${prospect.signed_at}` : "",
         countersigner: counter?.signer_name ?? "", agreementSignatureProof: proof,
         daysAgreementSentToProspectSigned: daysBetween(sentDay, prospectDay),
+        complianceOverride: overrideParts.join("; "),
       });
     }
   }
@@ -193,7 +242,7 @@ const HEADERS = [
   "Agreement source", "Agreement packet ID", "Agreement version", "Exhibit A Geographic Area",
   "Finished agreement sent (Denver)", "Proof of finished agreement sending", "Sent agreement SHA-256", "Final signed PDF SHA-256",
   "Prospect first agreement signature (Denver)", "Prospect agreement signature", "Countersigner", "Agreement signature proof",
-  "Days finished agreement sent to prospect signature",
+  "Days finished agreement sent to prospect signature", "Compliance override",
 ];
 
 function cell(v: string | number | null): string {
@@ -209,7 +258,7 @@ export function auditRowsToCsv(rows: AuditRow[]): string {
       r.fddProof, r.item23Date, r.item23Method, r.item23Proof, r.item23Signature, r.faSignedDate, r.daysSentToSigned,
       r.agreementSource, r.agreementPacketId, r.agreementVersion, r.geographicArea, r.agreementSentDate,
       r.agreementSendProof, r.agreementFingerprint, r.finalFingerprint, r.prospectSignedDate, r.prospectSignature,
-      r.countersigner, r.agreementSignatureProof, r.daysAgreementSentToProspectSigned,
+      r.countersigner, r.agreementSignatureProof, r.daysAgreementSentToProspectSigned, r.complianceOverride,
     ].map(cell).join(","));
   }
   return "\uFEFF" + lines.join("\n");

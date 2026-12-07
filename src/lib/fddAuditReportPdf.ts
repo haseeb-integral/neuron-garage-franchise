@@ -1,6 +1,6 @@
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
-import type { AuditRow } from "@/lib/fddAuditReport";
+import { SHORT_INTERVAL_DAYS, isShortInterval, type AuditRow } from "@/lib/fddAuditReport";
 
 export function auditRowsToPdf(rows: AuditRow[], filters: string): Blob {
   const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "letter" });
@@ -27,18 +27,17 @@ export function auditRowsToPdf(rows: AuditRow[], filters: string): Blob {
     columnStyles: { 1: { cellWidth: 90 }, 4: { cellWidth: 110 }, 7: { cellWidth: 100 } },
     didParseCell: (d) => {
       if (d.section === "body" && d.column.index === 10) {
-        const n = Number(d.cell.raw);
-        if (!isNaN(n) && n < 14) { d.cell.styles.textColor = [200, 30, 30]; d.cell.styles.fontStyle = "bold"; }
+        if (isShortInterval(Number(d.cell.raw))) { d.cell.styles.textColor = [200, 30, 30]; d.cell.styles.fontStyle = "bold"; }
       }
     },
     didDrawPage: () => {
       const h = doc.internal.pageSize.getHeight();
       doc.setFontSize(7);
-      doc.text(`Page ${doc.getNumberOfPages()} · Days in red are under 14 · Read-only report from app records`, 40, h - 20);
+      doc.text(`Page ${doc.getNumberOfPages()} · Days in red are under ${SHORT_INTERVAL_DAYS} · Read-only report from app records`, 40, h - 20);
     },
   });
   // Agreement evidence gets its own section rather than squeezing more columns into the FDD table.
-  for (const r of rows.filter((row) => row.agreementPacketId || row.faSignedDate)) {
+  for (const r of rows.filter((row) => row.agreementPacketId || row.faSignedDate || row.complianceOverride)) {
     doc.addPage();
     doc.setFontSize(12);
     doc.text("Franchise Agreement — Audit Evidence", 40, 40);
@@ -62,6 +61,7 @@ export function auditRowsToPdf(rows: AuditRow[], filters: string): Blob {
         ["Signature proof", r.agreementSignatureProof || "—"],
         ["Days FDD sent to fully signed", r.daysSentToSigned == null ? "—" : String(r.daysSentToSigned)],
         ["Days finished copy sent to prospect signature", r.daysAgreementSentToProspectSigned == null ? "—" : String(r.daysAgreementSentToProspectSigned)],
+        ["Compliance override", r.complianceOverride || "Not used"],
       ],
       didDrawPage: () => {
         doc.setFontSize(7);

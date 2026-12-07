@@ -6,31 +6,30 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { supabase } from "@/integrations/supabase/client";
-import { buildAuditRows, auditRowsToCsv, type AuditRow } from "@/lib/fddAuditReport";
+import { buildAuditRows, auditRowsToCsv, isShortInterval, readAllPages, SHORT_INTERVAL_DAYS, type AuditRow } from "@/lib/fddAuditReport";
 
+// Every table is read in pages with a stable order, so a long list can never drop a prospect or a signature.
 async function loadRows(): Promise<AuditRow[]> {
   const db = supabase;
-  const [cand, comp, sends, events, sigs, files, proofs, packets, deliveries, agreementSigs, signers, templates] = await Promise.all([
-    db.from("candidates").select("id, first_name, last_name, email"),
-    db.from("candidate_compliance").select("candidate_id, fdd_sent_at, fdd_received_at, fa_signed_at, fdd_file_id"),
-    db.from("fdd_email_sends").select("id, candidate_id, fdd_file_id, recipient_email, actor_email, file_name, issuance_date, file_sha256, status, sent_at"),
-    db.from("fdd_delivery_events").select("candidate_id, fdd_file_id, event, at"),
-    db.from("candidate_portal_signatures").select("candidate_id, signer_name, signed_at, ip, pdf_sha256, fdd_file_id, correction_request_id").eq("form_key", "item23"),
-    db.from("portal_step_files").select("id, file_name, fdd_issuance_date, file_sha256"),
-    db.from("candidate_files").select("candidate_id, category, file_name").in("category", ["fdd_proof", "fa_proof"]).is("deleted_at", null),
-    db.from("fa_packets").select("id,candidate_id,template_id,delivery_id,status,countersigned_at,final_pdf_sha256,geographic_area").eq("status", "completed"),
-    db.from("fa_deliveries").select("id,candidate_id,template_id,fdd_send_id,status,sent_at,recipient_email,prepared_by_email,file_sha256,geographic_area"),
-    db.from("fa_signatures").select("packet_id,signer_id,component,signed_at,signer_name,document_sha256"),
-    db.from("fa_signers").select("id,packet_id,role"),
-    db.from("fa_templates").select("id,version_label"),
+  const [cand, comp, sends, events, sigs, files, proofs, packets, deliveries, agreementSigs, signers, templates, agreementEvents] = await Promise.all([
+    readAllPages((a, b) => db.from("candidates").select("id, first_name, last_name, email").order("id").range(a, b)),
+    readAllPages((a, b) => db.from("candidate_compliance").select("candidate_id, fdd_sent_at, fdd_received_at, fa_signed_at, fdd_file_id, compliance_override, override_reason, override_by, override_at").order("candidate_id").range(a, b)),
+    readAllPages((a, b) => db.from("fdd_email_sends").select("id, candidate_id, fdd_file_id, recipient_email, actor_email, file_name, issuance_date, file_sha256, status, sent_at").order("id").range(a, b)),
+    readAllPages((a, b) => db.from("fdd_delivery_events").select("candidate_id, fdd_file_id, event, at").order("id").range(a, b)),
+    readAllPages((a, b) => db.from("candidate_portal_signatures").select("candidate_id, signer_name, signed_at, ip, pdf_sha256, fdd_file_id, correction_request_id").eq("form_key", "item23").order("id").range(a, b)),
+    readAllPages((a, b) => db.from("portal_step_files").select("id, file_name, fdd_issuance_date, file_sha256").order("id").range(a, b)),
+    readAllPages((a, b) => db.from("candidate_files").select("candidate_id, category, file_name").in("category", ["fdd_proof", "fa_proof"]).is("deleted_at", null).order("id").range(a, b)),
+    readAllPages((a, b) => db.from("fa_packets").select("id,candidate_id,template_id,delivery_id,status,countersigned_at,final_pdf_sha256,geographic_area").eq("status", "completed").order("id").range(a, b)),
+    readAllPages((a, b) => db.from("fa_deliveries").select("id,candidate_id,template_id,fdd_send_id,status,sent_at,recipient_email,prepared_by_email,file_sha256,geographic_area").order("id").range(a, b)),
+    readAllPages((a, b) => db.from("fa_signatures").select("packet_id,signer_id,component,signed_at,signer_name,document_sha256,fields").order("id").range(a, b)),
+    readAllPages((a, b) => db.from("fa_signers").select("id,packet_id,role").order("id").range(a, b)),
+    readAllPages((a, b) => db.from("fa_templates").select("id,version_label").order("id").range(a, b)),
+    readAllPages((a, b) => db.from("fa_events").select("packet_id,event,at,actor_email,meta").eq("event", "sent").order("id").range(a, b)),
   ]);
-  const err = [cand, comp, sends, events, sigs, files, proofs, packets, deliveries, agreementSigs, signers, templates].find((r) => r.error)?.error;
-  if (err) throw err;
   return buildAuditRows({
-    candidates: cand.data ?? [], compliance: comp.data ?? [], sends: sends.data ?? [], events: events.data ?? [],
-    signatures: sigs.data ?? [], fddFiles: files.data ?? [], proofFiles: proofs.data ?? [],
-    agreementPackets: packets.data ?? [], agreementDeliveries: deliveries.data ?? [], agreementSignatures: agreementSigs.data ?? [],
-    agreementSigners: signers.data ?? [], agreementTemplates: templates.data ?? [],
+    candidates: cand, compliance: comp, sends, events, signatures: sigs, fddFiles: files, proofFiles: proofs,
+    agreementPackets: packets, agreementDeliveries: deliveries, agreementSignatures: agreementSigs,
+    agreementSigners: signers, agreementTemplates: templates, agreementEvents,
   });
 }
 
@@ -100,7 +99,7 @@ export function FddAuditReportDialog() {
             <table className="text-xs w-full">
               <thead className="bg-muted sticky top-0 z-10">
                 <tr className="text-left">
-                  {["Prospect", "FDD version", "How sent", "Date sent", "Proof of sending", "Item 23 received", "How received", "Proof of Item 23", "Item 23 signature", "Agreement signed", "Days FDD to signed", "Agreement details", "Finished agreement sent", "Prospect agreement signature", "Days agreement to prospect signature", "Agreement proof"].map((h) => (
+                  {["Prospect", "FDD version", "How sent", "Date sent", "Proof of sending", "Item 23 received", "How received", "Proof of Item 23", "Item 23 signature", "Agreement signed", "Days FDD to signed", "Agreement details", "Finished agreement sent", "Prospect agreement signature", "Days agreement to prospect signature", "Agreement proof", "Compliance override"].map((h) => (
                     <th key={h} className="p-2 font-semibold whitespace-nowrap">{h}</th>
                   ))}
                 </tr>
@@ -118,19 +117,20 @@ export function FddAuditReportDialog() {
                     <td className="p-2 min-w-[200px] break-all">{r.item23Proof || "—"}</td>
                     <td className="p-2 min-w-[160px] italic">{r.item23Signature || "—"}</td>
                     <td className="p-2 min-w-[150px]">{r.faSignedDate || "—"}<div className="text-muted-foreground">{r.agreementSource}</div>{r.countersigner && <div>{r.countersigner}</div>}</td>
-                    <td className={`p-2 font-semibold ${r.daysSentToSigned != null && r.daysSentToSigned < 14 ? "text-destructive" : ""}`}>{r.daysSentToSigned ?? "—"}</td>
+                    <td className={`p-2 font-semibold ${isShortInterval(r.daysSentToSigned) ? "text-destructive" : ""}`}>{r.daysSentToSigned ?? "—"}</td>
                     <td className="p-2 min-w-[200px]"><div>{r.agreementVersion || "—"}</div><div>{r.geographicArea}</div>{r.agreementPacketId && <div className="text-muted-foreground break-all">Packet {r.agreementPacketId}</div>}</td>
                     <td className="p-2 min-w-[220px]"><div>{r.agreementSentDate || "—"}</div><div>{r.agreementSendProof}</div></td>
                     <td className="p-2 min-w-[180px]"><div>{r.prospectSignedDate || "—"}</div><div className="italic">{r.prospectSignature}</div></td>
                     <td className="p-2 font-semibold">{r.daysAgreementSentToProspectSigned ?? "—"}</td>
                     <td className="p-2 min-w-[260px] break-all">{r.agreementSignatureProof || "—"}{r.agreementFingerprint && <div>Sent SHA-256 {r.agreementFingerprint}</div>}{r.finalFingerprint && <div>Final SHA-256 {r.finalFingerprint}</div>}</td>
+                    <td className="p-2 min-w-[240px]" data-testid="audit-override">{r.complianceOverride || "—"}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           )}
         </div>
-        <p className="text-xs text-muted-foreground">{new Set(rows.map((r) => r.candidateId)).size} prospects · {rows.length} records. Days in red are under 14. Agreement dates use Denver time.</p>
+        <p className="text-xs text-muted-foreground">{new Set(rows.map((r) => r.candidateId)).size} prospects · {rows.length} records. Days in red are under {SHORT_INTERVAL_DAYS}. Agreement dates use Denver time.</p>
       </DialogContent>
     </Dialog>
   );

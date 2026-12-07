@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildAuditRows, daysBetween, auditRowsToCsv, agreementAuditDay, type AuditAgreementPacket, type AuditAgreementDelivery } from "./fddAuditReport";
+import { buildAuditRows, daysBetween, auditRowsToCsv, agreementAuditDay, isShortInterval, readAllPages, type AuditAgreementPacket, type AuditAgreementDelivery } from "./fddAuditReport";
 import { auditRowsToPdf } from "./fddAuditReportPdf";
 
 const base = { events: [], signatures: [], fddFiles: [], proofFiles: [] };
@@ -118,5 +118,70 @@ describe("electronic agreement audit evidence", () => {
     expect(text).toContain("sent-hash");
     expect(text).toContain("final-hash");
     expect(text).toContain("2026-12-06");
+  });
+});
+
+// Sam's rule (Dec 6 2026): the report must record when the compliance override was used.
+describe("compliance override in the audit report", () => {
+  const wait_override = { reason: "Test Signing", set_by: "sam.reed@neurongarage.com", set_at: "2026-12-07T05:03:34Z", earliest_signing_date: "2026-12-14" };
+
+  it("says the override was not used when no saved record shows it", () => {
+    const [row] = buildAuditRows(electronic);
+    expect(row.complianceOverride).toBe("Not used for this agreement's 7-day wait");
+  });
+
+  it("names every early signature with who turned the override on, when and why", () => {
+    const [row] = buildAuditRows({ ...electronic, agreementSignatures: [
+      { ...electronic.agreementSignatures[0], fields: { typed_name: "Test Prospect", wait_override } }, electronic.agreementSignatures[1],
+    ] });
+    expect(row.complianceOverride).toContain("1 of 2 signatures saved before the 7 days were over (signing would have opened 2026-12-14)");
+    expect(row.complianceOverride).toContain("Test Prospect 2026-11-28T01:00:00Z");
+    expect(row.complianceOverride).toContain('reason "Test Signing"; turned on by sam.reed@neurongarage.com at 2026-12-07T05:03:34Z');
+  });
+
+  it("records an early send for signing, only for its own packet", () => {
+    const sent = { packet_id: "p1", event: "sent", at: "2026-12-07T06:00:00Z", actor_email: "sam.reed@neurongarage.com", meta: { wait_override } };
+    const [row] = buildAuditRows({ ...electronic, agreementEvents: [sent] });
+    expect(row.complianceOverride).toContain("Sent for signing before the 7 days were over, at 2026-12-07T06:00:00Z by sam.reed@neurongarage.com");
+    const [other] = buildAuditRows({ ...electronic, agreementEvents: [{ ...sent, packet_id: "another" }, { ...sent, meta: {} }] });
+    expect(other.complianceOverride).toBe("Not used for this agreement's 7-day wait");
+  });
+
+  it("shows an override that is on now, even with no signed agreement", () => {
+    const [row] = buildAuditRows({ ...electronic, agreementPackets: [], compliance: [{ ...compliance, compliance_override: true, override_reason: "Counsel approved", override_by: "sam.reed@neurongarage.com", override_at: "2026-12-07T05:03:34Z" }] });
+    expect(row.complianceOverride).toBe('Override is on now: reason "Counsel approved"; turned on by sam.reed@neurongarage.com at 2026-12-07T05:03:34Z');
+    const [off] = buildAuditRows({ ...electronic, agreementPackets: [] });
+    expect(off.complianceOverride).toBe("");
+  });
+
+  it("puts the override in the CSV and the PDF", async () => {
+    const rows = buildAuditRows({ ...electronic, agreementSignatures: [{ ...electronic.agreementSignatures[0], fields: { wait_override } }, electronic.agreementSignatures[1]] });
+    const csv = auditRowsToCsv(rows);
+    expect(csv.split("\n")[0].endsWith("Compliance override")).toBe(true);
+    expect(csv).toContain("signatures saved before the 7 days were over");
+    const pdf = auditRowsToPdf(rows, "test");
+    const text = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(pdf);
+    });
+    expect(text).toContain("Compliance override");
+  });
+
+  it("marks only intervals under 14 days as short", () => {
+    expect(isShortInterval(13)).toBe(true);
+    expect(isShortInterval(14)).toBe(false);
+    expect(isShortInterval(null)).toBe(false);
+    expect(isShortInterval(NaN)).toBe(false);
+  });
+
+  it("reads every page of a long table and stops on the last short page", async () => {
+    const all = Array.from({ length: 2500 }, (_, i) => i);
+    const calls: number[] = [];
+    const rows = await readAllPages(async (from, to) => { calls.push(from); return { data: all.slice(from, to + 1), error: null }; });
+    expect(rows).toHaveLength(2500);
+    expect(calls).toEqual([0, 1000, 2000]);
+    await expect(readAllPages(async () => ({ data: null, error: new Error("denied") }))).rejects.toThrow("denied");
   });
 });

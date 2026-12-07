@@ -121,3 +121,12 @@ export function homeworkSummary(items: { key: string; dueDaysBefore?: number; no
     }),
   };
 }
+
+/**
+ * The closing "Welcome to Neuron Garage!" line opens only when the franchise agreement is fully signed:
+ * every signer has signed and Neuron Garage has countersigned (the packet is completed). The prospect's
+ * own signature alone, or a ticked checklist item, never opens it.
+ */
+export function welcomeUnlocked(signing: { packet_status?: string | null } | null | undefined): boolean {
+  return signing?.packet_status === "completed";
+}

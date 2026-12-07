@@ -20,6 +20,7 @@ import {
   signingTooEarly,
 } from "@/lib/fddCompliance";
 import { buildCompliancePacketPdf } from "./compliancePacketPdf";
+import { SentDocumentLinks } from "./SentDocumentLinks";
 
 
 interface ComplianceRow {
@@ -263,6 +264,8 @@ function ComplianceSectionInner({ candidateDbId }: Props) {
         </Button>
       </div>
 
+
+      <SentDocumentLinks candidateDbId={candidateDbId} />
 
       {loading ? (
         <p className="text-xs text-muted-foreground">Loading…</p>

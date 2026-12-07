@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { shortFingerprint } from "@/lib/franchiseAgreement";
 import { earliestSigningDate, formatDay } from "@/lib/fddCompliance";
 import { fddPortalUnlocked } from "@/lib/fddPortalAccess";
+import { SentDocumentLinks } from "./SentDocumentLinks";
 
 interface Props {
   candidateDbId: string;
@@ -253,8 +254,7 @@ export function FddSentDateField({ candidateDbId, fallbackDate, onMirror, onComp
         {copyError && <div className="text-[11px] mt-1 font-semibold" style={{ color: "#b45309" }}>Couldn’t load the finished agreement records. Reopen this card to try again.</div>}
         {lastSentCopy && (
           <div className="text-[11px] mt-1" style={{ color: "#526078" }}>
-            Finished agreement sent {new Date(lastSentCopy.sent_at ?? lastSentCopy.created_at).toLocaleString("en-US")}{lastSentCopy.recipient_email ? ` to ${lastSentCopy.recipient_email}` : ""} · fingerprint {shortFingerprint(lastSentCopy.file_sha256)}{" "}
-            <button type="button" className="underline font-semibold" onClick={() => void downloadCopy(lastSentCopy)}>Download this copy</button>
+            Finished agreement sent {new Date(lastSentCopy.sent_at ?? lastSentCopy.created_at).toLocaleString("en-US")}{lastSentCopy.recipient_email ? ` to ${lastSentCopy.recipient_email}` : ""} · fingerprint {shortFingerprint(lastSentCopy.file_sha256)}
           </div>
         )}
         {copies.length > 0 && (
@@ -270,6 +270,9 @@ export function FddSentDateField({ candidateDbId, fallbackDate, onMirror, onComp
             </ul>
           </details>
         )}
+      </div>
+      <div className="mb-3">
+        <SentDocumentLinks candidateDbId={candidateDbId} refreshKey={`${copies.map((c) => c.id + c.status).join()}|${log.length}|${versionId}`} />
       </div>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <Button size="sm" disabled={loading || saving || emailBusy} onClick={() => void emailFdd()} className="bg-portal-red text-portal-red-foreground hover:bg-portal-red/90">

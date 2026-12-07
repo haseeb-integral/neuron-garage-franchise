@@ -9,7 +9,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { fromDbStage } from "@/lib/stageDbMapping";
-import { PORTAL_STEPS, itemDueDate, stageToStep, stepState, type PortalStep, type StepState } from "@/lib/portalPath";
+import { PORTAL_STEPS, itemDueDate, stageToStep, stepState, welcomeUnlocked, type PortalStep, type StepState } from "@/lib/portalPath";
 import { PortalStepFiles, type StepFile, type MyUpload } from "@/components/portal/PortalStepFiles";
 import { formForItem } from "@/lib/portalForms/logic";
 import logo from "@/assets/neuron-garage-logo.png";
@@ -229,7 +229,18 @@ export default function PortalHome() {
                 />
               ))}
             </ol>
-            <p className="text-center text-xl font-bold text-portal-navy">Welcome to Neuron Garage!</p>
+            {welcomeUnlocked(signing.data) ? (
+              <p className="flex items-center justify-center gap-2 text-center text-xl font-bold text-portal-navy" data-testid="portal-welcome-open">
+                <Check className="h-6 w-6 text-success" aria-hidden /> Welcome to Neuron Garage!
+              </p>
+            ) : (
+              <div className="text-center text-muted-foreground" data-testid="portal-welcome-locked">
+                <p className="flex items-center justify-center gap-2 text-xl font-bold opacity-60">
+                  <Lock className="h-5 w-5" aria-hidden /> Welcome to Neuron Garage!
+                </p>
+                <p className="mt-1 text-xs">Unlocks when your franchise agreement is fully signed.</p>
+              </div>
+            )}
           </>
         )}
       </main>

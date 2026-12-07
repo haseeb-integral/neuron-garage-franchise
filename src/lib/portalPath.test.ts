@@ -67,3 +67,13 @@ describe("homework due dates", () => {
     expect(STEPS2[0]?.items.find((i) => i.key === "rfc")?.url).toBeUndefined();
   });
 });
+
+describe("Welcome to Neuron Garage line", () => {
+  it("stays locked until the franchise agreement is fully signed", async () => {
+    const { welcomeUnlocked } = await import("./portalPath");
+    expect(welcomeUnlocked(null)).toBe(false);
+    expect(welcomeUnlocked({ packet_status: "sent" })).toBe(false);
+    expect(welcomeUnlocked({ packet_status: "sent", my_status: "signed" } as { packet_status: string })).toBe(false);
+    expect(welcomeUnlocked({ packet_status: "completed" })).toBe(true);
+  });
+});

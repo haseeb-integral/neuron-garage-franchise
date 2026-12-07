@@ -37,5 +37,5 @@
 - FDD audit exports share the read-only audit-row builder; electronic agreement evidence follows each completed packet's pinned delivery and saved signatures in Denver time, retaining every completed packet and labeling staff-only dates, so later copies cannot replace prior signing proof.
 - The FDD audit report loader pages every table read in a stable order (readAllPages) and reports compliance-override use only from saved records (fields.wait_override on signatures, the sent event's meta, the candidate's override row), so a long table cannot drop proof and the report never infers an override.
 - FDD/agreement emails queue a records copy to an outside mailbox inside send-transactional-email after the prospect's email; failures are only logged, so the copy never blocks the send.
-- Staff "sent file" links use SentDocumentLinks + src/lib/sentDocuments.ts: FDD = version saved with the newest confirmed email (else staff-recorded, never newest upload), fingerprint-checked before download, so a wrong file is never labeled "sent".
-- The portal Welcome line opens only via welcomeUnlocked() (packet completed), never a tick or the prospect's signature alone.
+- Staff "sent file" links: SentDocumentLinks + src/lib/sentDocuments.ts pick the emailed FDD version (else staff-recorded) and fingerprint-check before download, so a wrong file is never labeled "sent".
+- Portal Welcome line opens only via welcomeUnlocked() (packet completed).

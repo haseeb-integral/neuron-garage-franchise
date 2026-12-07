@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  fddEarliestSigningDay, fddWaitOver, franchiseeComponents, otherSigners, setupProblems, signedText, typedNameMatches, type FaSetup,
+  agreementWaitGate, fddEarliestSigningDay, fddWaitOver, franchiseeComponents, otherSigners, setupProblems, signedText, typedNameMatches, type FaSetup,
 } from "../../supabase/functions/_shared/faSigning";
 
 const me = { name: "Susan Doe", address: "1 Main St, Austin, TX 78701", title: "Sole Member" };
@@ -83,6 +83,17 @@ describe("FDD waiting period for signing", () => {
     expect(fddWaitOver("2026-12-17", new Date("2026-12-16T23:00:00Z"))).toBe(false);
     expect(fddWaitOver("2026-12-17", new Date("2026-12-17T00:30:00Z"))).toBe(true);
     expect(fddWaitOver(null)).toBe(false);
+  });
+  it("keeps the FDD and finished-agreement waits separate", () => {
+    const fddEarliest = fddEarliestSigningDay("2026-12-01T15:00:00Z", null);
+    expect(fddEarliest).toBe("2026-12-17");
+    expect(fddWaitOver(fddEarliest, new Date("2026-12-17T12:00:00Z"))).toBe(true);
+    expect(agreementWaitGate("2026-12-18", "2026-12-17", false)).toEqual({ ok: false, earliest: "2026-12-18", overridden: false });
+    expect(agreementWaitGate("2026-12-18", "2026-12-18", false).ok).toBe(true);
+  });
+  it("lets the override skip only an existing agreement wait", () => {
+    expect(agreementWaitGate("2026-12-18", "2026-12-17", true)).toEqual({ ok: true, earliest: "2026-12-18", overridden: true });
+    expect(agreementWaitGate(null, "2026-12-17", true).ok).toBe(false);
   });
 });
 

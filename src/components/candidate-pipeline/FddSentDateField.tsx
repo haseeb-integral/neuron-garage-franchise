@@ -281,7 +281,7 @@ export function FddSentDateField({ candidateDbId, fallbackDate, onMirror, onComp
         {sendStatus && <span role="status" className="text-xs text-muted-foreground">{sendStatus}</span>}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Label className="text-xs" style={{ color: "#07142f" }}>FDD sent date</Label>
+        <Label className="text-xs" style={{ color: "#07142f" }}>First FDD sent date</Label>
         <Button size="sm" variant="outline" className="h-7 text-xs" disabled={packetBusy} onClick={() => void downloadPacket()}>
           <Download className="h-3.5 w-3.5" /> {packetBusy ? "Building…" : "Download proof packet (PDF)"}
         </Button>
@@ -311,8 +311,8 @@ export function FddSentDateField({ candidateDbId, fallbackDate, onMirror, onComp
         <div className="text-[11px] mt-1 font-semibold" style={{ color: "#b45309" }}>Version not recorded — pick the FDD version so the audit trail is complete.</div>
       )}
       <div className="text-[11px] mt-1" style={{ color: "#8893a7" }}>
-        Email FDD saves the sent date and version once sending is confirmed. If sent outside the app,
-        record the date and version here. The 16-day rule for franchise signing stays in place.
+        The first confirmed FDD email saves this date and version. Resends and newer versions stay in the log
+        but do not restart the 16-day clock. If the first FDD was sent outside the app, record its date and version here.
       </div>
       {log.length > 0 && (
         <details className="mt-2 text-[11px]" style={{ color: "#526078" }}>
@@ -328,7 +328,7 @@ export function FddSentDateField({ candidateDbId, fallbackDate, onMirror, onComp
       )}
       {earliest && (
         <div className="rounded-md p-2 mt-2 text-xs" style={{ backgroundColor: "#f0fdf4", border: "1px solid #bbf7d0", color: "#166534" }}>
-          Earliest signing date: <strong>{formatDay(earliest)}</strong> (FDD sent + 16 days)
+          Earliest signing date: <strong>{formatDay(earliest)}</strong> (16 days after the later of first send or receipt)
         </div>
       )}
     </div>

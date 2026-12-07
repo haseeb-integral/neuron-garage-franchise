@@ -273,14 +273,14 @@ function ComplianceSectionInner({ candidateDbId }: Props) {
         <>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="text-xs font-medium block mb-1">FDD sent date</label>
+              <label className="text-xs font-medium block mb-1">First FDD sent date</label>
               <Input
                 type="date"
                 value={fddSent}
                 onChange={(e) => setFddSent(e.target.value)}
                 className="h-8 text-sm"
               />
-              <p className="text-[11px] text-muted-foreground mt-1">Day 1 of the waiting period.</p>
+              <p className="text-[11px] text-muted-foreground mt-1">First send controls. Resends and newer versions do not restart it.</p>
             </div>
             <div>
               <label className="text-xs font-medium block mb-1">FDD received / acknowledged</label>

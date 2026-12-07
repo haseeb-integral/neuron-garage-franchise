@@ -85,7 +85,7 @@ export async function removeSubscription(id: string): Promise<void> {
 }
 
 export async function runSnapshotNow(): Promise<void> {
-  // The snapshot function is SECURITY DEFINER but only callable via SQL.
+  // The snapshot function runs with the caller's own access (managers only).
   // Expose via RPC; if not present, the cron job covers it within 6 hours.
   const { error } = await supabase.rpc("db_health_snapshot" as any);
   if (error) throw error;

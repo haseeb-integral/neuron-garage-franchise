@@ -3,7 +3,8 @@
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors'
 import { z } from 'npm:zod@3'
-import { FA_SIGN_PAGES, linkExpired, linkSignedText, linkSignerComponents, signedFileName, typedNameMatches, type OtherRole } from '../_shared/faSigning.ts'
+import { FA_SIGN_PAGES, linkExpired, linkProgressCopyOpen, linkSignedText, linkSignerComponents, progressFileName, signedFileName, typedNameMatches, type OtherRole } from '../_shared/faSigning.ts'
+import { buildProgressCopy } from '../_shared/faProgressCopy.ts'
 import { addSigner, advanceIfAllSigned, sha256Hex, type Actor } from '../_shared/faInvites.ts'
 
 const BUCKET = 'franchise-agreements'
@@ -15,6 +16,7 @@ const str = (max: number) => z.string().trim().max(max)
 const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('status'), token: Token }).strict(),
   z.object({ action: z.literal('signed_copy'), token: Token, download: z.boolean().optional() }).strict(),
+  z.object({ action: z.literal('in_progress_copy'), token: Token }).strict(),
   z.object({ action: z.literal('answer_partner'), token: Token, partnered: z.boolean(), spouse_name: str(120).optional(), spouse_email: str(200).optional() }).strict(),
   z.object({ action: z.literal('consent'), token: Token, consent_text: z.string().min(50).max(5000), consent_version: z.string().min(1).max(20) }).strict(),
   z.object({ action: z.literal('sign'), token: Token, component: z.enum(['exhibit_b', 'exhibit_d']), typed_name: str(160).min(2), printed_name: str(160).min(2) }).strict(),
@@ -62,9 +64,6 @@ Deno.serve(async (req) => {
     if (!ctx) return json({ state: 'invalid' })
     const { signer, packet } = ctx
     if (packet.status === 'cancelled') return json({ state: 'cancelled' })
-    if (ctx.done || packet.status !== 'awaiting_others') return json({ state: 'signed', signer: { name: signer.name }, signed: ctx.signatures })
-    if (linkExpired(signer.token_expires_at)) return json({ state: 'expired', signer: { name: signer.name } })
-
     const actor: Actor = {
       actor_id: null, actor_email: signer.email,
       ip: (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || req.headers.get('cf-connecting-ip') || null,
@@ -76,6 +75,28 @@ Deno.serve(async (req) => {
       })
       if (error) throw new Error(`audit event failed: ${error.code}`)
     }
+    // After this signer finishes, the link shows "you have signed" and, while the packet is still open, offers the in-progress copy.
+    const progressFile = progressFileName(ctx.franchiseeName)
+    const finished = (signed: unknown, done: boolean = ctx.done) => json({
+      state: 'signed', signer: { name: signer.name }, signed,
+      in_progress_copy: linkProgressCopyOpen(done, packet.status, signer.token_expires_at) ? { file_name: progressFile } : null,
+    })
+
+    // The in-progress copy: only for a signer who has signed all of their own items. Built fresh, never stored, logged each time.
+    if (body.action === 'in_progress_copy') {
+      const notNow = () => json({ error: 'Your signed copy is not available here right now. Please contact us.' }, 409)
+      if (!linkProgressCopyOpen(ctx.done, packet.status, signer.token_expires_at)) return notNow()
+      const built = await buildProgressCopy(admin, packet)
+      if (!built.ok) return notNow()
+      await log('in_progress_copy_downloaded', {
+        method: 'link', file_name: progressFile, document_sha256: built.documentSha256, signatures: built.signatures.length,
+        waiting_on: built.waitingOn, size_bytes: built.pdf.byteLength,
+      })
+      return new Response(built.pdf, { headers: { ...corsHeaders, 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' } })
+    }
+
+    if (ctx.done || packet.status !== 'awaiting_others') return finished(ctx.signatures)
+    if (linkExpired(signer.token_expires_at)) return json({ state: 'expired', signer: { name: signer.name } })
 
     if (body.action === 'status') {
       if (!signer.first_viewed_at) {
@@ -147,7 +168,7 @@ Deno.serve(async (req) => {
       await log('signer_completed', { role: signer.role })
       await advanceIfAllSigned(admin, packet.id, actor)
       const { data: sigs } = await admin.from('fa_signatures').select('component, signed_at').eq('signer_id', signer.id).order('signed_at')
-      return json({ state: 'signed', signer: { name: signer.name }, signed: sigs ?? [] })
+      return finished(sigs ?? [], true)
     }
     return json(await view(admin, body.token, false))
   } catch (e) {
@@ -160,7 +181,7 @@ async function load(admin: SupabaseClient, token: string) {
   const hash = await sha256Hex(token)
   const { data: signer } = await admin.from('fa_signers').select('*').eq('token_hash', hash).in('role', ['spouse', 'owner']).maybeSingle()
   if (!signer) return null
-  const { data: packet } = await admin.from('fa_packets').select('id, candidate_id, template_id, status, entity, delivery_id').eq('id', signer.packet_id).maybeSingle()
+  const { data: packet } = await admin.from('fa_packets').select('id, candidate_id, template_id, status, entity, exhibit_c, geographic_area, delivery_id').eq('id', signer.packet_id).maybeSingle()
   if (!packet) return null
   const [{ data: sigs }, { data: consentRow }, { data: copy }, { data: people }] = await Promise.all([
     admin.from('fa_signatures').select('component, signed_at').eq('signer_id', signer.id).order('signed_at'),

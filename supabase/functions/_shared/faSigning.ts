@@ -195,6 +195,10 @@ export function linkSignerDone(role: OtherRole, partnered: boolean | null | unde
 export const linkExpired = (expiresAt: string | null | undefined, now: Date = new Date()) =>
   !expiresAt || new Date(expiresAt).getTime() <= now.getTime()
 
+/** A link signer may download the in-progress copy once their own items are signed, while the packet still waits on someone and their link still works. */
+export const linkProgressCopyOpen = (done: boolean, packetStatus: string, expiresAt: string | null | undefined, now: Date = new Date()) =>
+  done && ['awaiting_others', 'awaiting_countersign'].includes(packetStatus) && !linkExpired(expiresAt, now)
+
 /** The exact words saved with a link signer's signature. */
 export function linkSignedText(component: 'exhibit_b' | 'exhibit_d', input: {
   role: OtherRole; typedName: string; printedName: string; date: string

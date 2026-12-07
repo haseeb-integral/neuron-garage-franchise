@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FunctionsHttpError } from "@supabase/supabase-js";
-import { Check, Loader2 } from "lucide-react";
+import { Check, Download, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,8 @@ interface LinkView {
   required?: Item[] | null;
   signed?: { component: Item; signed_at: string }[];
   expires_at?: string;
+  /** Set once this signer has finished, while the agreement still waits on someone else. */
+  in_progress_copy?: { file_name: string } | null;
   document?: { url?: string | null; file_name: string; sha256: string; page_count: number; pages: Record<FaComponent, number> | null } | null;
 }
 
@@ -43,6 +45,17 @@ async function call(body: Record<string, unknown>): Promise<LinkView> {
     throw new Error(message);
   }
   return data as LinkView;
+}
+
+/** The in-progress copy: the signatures saved so far on the sent agreement, marked "not final". Built fresh and logged on each download. */
+async function downloadInProgress(token: string, fileName: string) {
+  const { data, error } = await supabase.functions.invoke("fa-sign-link", { body: { action: "in_progress_copy", token } });
+  if (error || !(data instanceof Blob)) throw new Error("Your signed copy could not be made. Please try again.");
+  const url = URL.createObjectURL(new Blob([data], { type: "application/pdf" }));
+  const a = document.createElement("a");
+  a.href = url; a.download = fileName;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
 /** Signing page for a spouse, partner or extra owner. They arrive from a private emailed link; no account. */
@@ -102,6 +115,19 @@ export default function SignAgreementLink() {
             <p className="font-bold text-success flex items-center gap-2"><Check className="h-5 w-5" /> Thank you{d?.signer?.name ? `, ${d.signer.name}` : ""}. You have signed.</p>
             {(d?.signed ?? []).map((s) => <p key={s.component} className="text-sm">{s.component === "exhibit_b" ? "Exhibit B" : "Exhibit D"} · signed {signedWhen(s.signed_at)}</p>)}
             <p className="text-sm">When everyone has signed, we will email you a link to the fully signed agreement. You can close this page.</p>
+            {d?.in_progress_copy && (
+              <div className="pt-2 space-y-2">
+                <Button className="bg-portal-navy text-portal-navy-foreground hover:bg-portal-navy/90" disabled={busy} data-testid="link-download-in-progress" onClick={async () => {
+                  setBusy(true);
+                  try { await downloadInProgress(token, d.in_progress_copy!.file_name); toast.success("Your download has started", { description: "Check your Downloads folder." }); }
+                  catch (e) { toast.error("That did not work", { description: e instanceof Error ? e.message : "Please try again." }); }
+                  finally { setBusy(false); }
+                }}>
+                  {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Download your signed copy
+                </Button>
+                <p className="text-sm text-muted-foreground">This copy shows the signatures saved so far on the agreement that was sent. It is marked "Not final" because Neuron Garage has not signed yet. The final copy comes after that.</p>
+              </div>
+            )}
           </div>
         )}
 

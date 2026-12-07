@@ -97,7 +97,7 @@ describe("FDD waiting period for signing", () => {
   });
 });
 
-import { linkExpired, linkSignedText, linkSignerComponents, linkSignerDone } from "../../supabase/functions/_shared/faSigning";
+import { linkExpired, linkProgressCopyOpen, linkSignedText, linkSignerComponents, linkSignerDone } from "../../supabase/functions/_shared/faSigning";
 
 describe("signers who use a private link", () => {
   it("a spouse or partner signs only Exhibit B", () => {
@@ -112,6 +112,15 @@ describe("signers who use a private link", () => {
     expect(linkSignerComponents("owner", false)).toEqual(["exhibit_b", "exhibit_d"]);
     expect(linkSignerDone("owner", false, ["exhibit_d"])).toBe(false);
     expect(linkSignerDone("owner", false, ["exhibit_d", "exhibit_b"])).toBe(true);
+  });
+  it("a link signer gets the in-progress copy only after signing their own items, while the agreement is still open and the link works", () => {
+    const now = new Date("2026-12-20T12:00:00Z"), live = "2026-12-25T12:00:00Z";
+    expect(linkProgressCopyOpen(true, "awaiting_others", live, now)).toBe(true);
+    expect(linkProgressCopyOpen(true, "awaiting_countersign", live, now)).toBe(true);
+    expect(linkProgressCopyOpen(false, "awaiting_others", live, now)).toBe(false);
+    expect(linkProgressCopyOpen(true, "completed", live, now)).toBe(false);
+    expect(linkProgressCopyOpen(true, "cancelled", live, now)).toBe(false);
+    expect(linkProgressCopyOpen(true, "awaiting_others", "2026-12-20T11:00:00Z", now)).toBe(false);
   });
   it("links stop working after they expire", () => {
     const now = new Date("2026-12-20T12:00:00Z");

@@ -75,7 +75,11 @@ export default function PortalHome() {
     queryFn: async () => {
       const { data, error } = await supabase.rpc("fa_finished_copy_status", { _candidate_id: portalCandidateId! });
       if (error) throw error;
-      return data?.[0] ?? null;
+      const copy = data?.[0] ?? null;
+      if (!copy || copy.wait_over) return copy;
+      // Staff can open signing early for one prospect with the compliance override.
+      const overridden = await supabase.rpc("fa_wait_overridden", { _candidate_id: portalCandidateId! });
+      return { ...copy, wait_overridden: overridden.data === true };
     },
   });
 

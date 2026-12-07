@@ -111,13 +111,15 @@ const looseArea = (s: string) =>
 export function finishedCopyBlocker(
   copy: FinishedCopy | null | undefined,
   draft: { geographicArea: string; templateSha256?: string | null },
+  /** The admin compliance override is on for this prospect: skip only the 7-day count. */
+  waitOverridden = false,
 ): string | null {
   if (!copy) return "Email the finished agreement (with Exhibit A filled in) from Step 2 first. The prospect must have it for 7 days before signing.";
   if (draft.templateSha256 && copy.template_sha256 !== draft.templateSha256)
     return "The agreement version changed after the finished agreement was emailed. Email a new finished agreement from Step 2. The 7 days start again.";
   if (looseArea(copy.geographic_area) !== looseArea(draft.geographicArea))
     return "The Geographic Area is different from the finished agreement that was emailed. Email a new finished agreement from Step 2. The 7 days start again.";
-  if (!copy.wait_over) return `The prospect must have the finished agreement for 7 days. Signing can open on ${formatAgreementDay(copy.earliest_signing_date)}.`;
+  if (!copy.wait_over && !waitOverridden) return `The prospect must have the finished agreement for 7 days. Signing can open on ${formatAgreementDay(copy.earliest_signing_date)}.`;
   return null;
 }
 

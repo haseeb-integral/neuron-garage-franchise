@@ -350,8 +350,11 @@ function ComplianceSectionInner({ candidateDbId }: Props) {
           <div className="rounded-md border p-3 space-y-2 bg-amber-50/40" style={{ borderColor: "#ffe5b4" }}>
             <label className={`flex items-center gap-2 ${isAdmin ? "cursor-pointer" : "cursor-not-allowed opacity-60"}`}>
               <Checkbox checked={override} disabled={!isAdmin} onCheckedChange={(v) => setOverride(!!v)} />
-              <span className="text-sm font-medium">Compliance override (skip the waiting-period block)</span>
+              <span className="text-sm font-medium">Compliance override (skip the FDD waiting period and the 7-day agreement wait)</span>
             </label>
+            <p className="text-[11px] text-muted-foreground">
+              For this prospect only. The reason, who turned it on, and when are saved with every early send and signature.
+            </p>
             {!isAdmin && (
               <p className="text-[11px] text-muted-foreground">Admins only.</p>
             )}

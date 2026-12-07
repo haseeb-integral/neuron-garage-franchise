@@ -43,7 +43,7 @@ async function downloadAgreement() {
   URL.revokeObjectURL(url);
 }
 
-export interface PortalAgreement { sent_at: string; earliest_signing_date: string; wait_over: boolean }
+export interface PortalAgreement { sent_at: string; earliest_signing_date: string; wait_over: boolean; wait_overridden?: boolean }
 export interface PortalSigning { packet_status: string; my_status: string }
 
 /** Downloads + uploads for one unlocked step on the prospect's path. */
@@ -140,6 +140,8 @@ export function PortalStepFiles({ stepNum, candidateId, files, uploads, onUpload
                 This is your finished agreement, with your Geographic Area filled in on Exhibit A. We emailed it to you on {formatAgreementDay(agreementSentDay(agreement.sent_at))}.{" "}
                 {agreement.wait_over
                   ? "You have now had it for 7 days."
+                  : agreement.wait_overridden
+                  ? "Neuron Garage has opened signing for you."
                   : `You need to have it for 7 days before signing, so the earliest signing day is ${formatAgreementDay(agreement.earliest_signing_date)}.`}
               </p>
             </div>

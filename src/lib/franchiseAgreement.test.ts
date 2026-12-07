@@ -73,6 +73,15 @@ describe("7-day agreement wait", () => {
     expect(finishedCopyBlocker(copy, { geographicArea: "Travis County, Texas", templateSha256: "new" })).toMatch(/version changed/);
   });
 
+  it("lets the compliance override skip only the 7-day count", () => {
+    const early = { ...copy, wait_over: false };
+    expect(finishedCopyBlocker(early, { geographicArea: "Travis County, Texas", templateSha256: "abc" }, true)).toBeNull();
+    // The override never skips the exact-copy checks or a missing finished agreement.
+    expect(finishedCopyBlocker(early, { geographicArea: "Williamson County, Texas", templateSha256: "abc" }, true)).toMatch(/Geographic Area is different/);
+    expect(finishedCopyBlocker(early, { geographicArea: "Travis County, Texas", templateSha256: "new" }, true)).toMatch(/version changed/);
+    expect(finishedCopyBlocker(null, { geographicArea: "Travis County, Texas" }, true)).toMatch(/Email the finished agreement/);
+  });
+
   it("allows signing when the same copy was held 7 days", () => {
     expect(finishedCopyBlocker(copy, { geographicArea: "Travis  County,\nTexas", templateSha256: "abc" })).toBeNull();
   });

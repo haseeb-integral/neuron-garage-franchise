@@ -54,6 +54,7 @@ export function FranchiseAgreementCard({ candidateDbId }: { candidateDbId?: stri
   const q = useQuery({
     queryKey: key,
     enabled: !!candidateDbId,
+    refetchOnMount: "always", // the compliance override is changed on another tab
     queryFn: async () => {
       const [templates, packets, cand] = await Promise.all([
         supabase.from("fa_templates").select("id, version_label, file_name, bucket_path, file_sha256, page_count, is_active, created_at").order("created_at", { ascending: false }),
@@ -61,7 +62,8 @@ export function FranchiseAgreementCard({ candidateDbId }: { candidateDbId?: stri
         supabase.from("candidates").select("email").eq("id", candidateDbId!).maybeSingle(),
       ]);
       const copy = await supabase.rpc("fa_finished_copy_status", { _candidate_id: candidateDbId! });
-      const err = templates.error ?? packets.error ?? cand.error ?? copy.error;
+      const overridden = await supabase.rpc("fa_wait_overridden", { _candidate_id: candidateDbId! });
+      const err = templates.error ?? packets.error ?? cand.error ?? copy.error ?? overridden.error;
       if (err) throw err;
       const open = (packets.data ?? []).find((p) => p.status !== "cancelled") ?? null;
       const signers = open
@@ -72,6 +74,7 @@ export function FranchiseAgreementCard({ candidateDbId }: { candidateDbId?: stri
         cancelled: (packets.data ?? []).filter((p) => p.status === "cancelled"),
         email: cand.data?.email ?? null,
         finishedCopy: copy.data?.[0] ?? null,
+        waitOverridden: overridden.data === true,
       };
     },
   });
@@ -87,7 +90,9 @@ export function FranchiseAgreementCard({ candidateDbId }: { candidateDbId?: stri
   const areaLocked = editable && !!sentCopy && !unlocked;
   const areaValue = areaLocked ? sentCopy!.geographic_area : area ?? open?.geographic_area ?? "";
   const usedTemplate = d?.templates.find((t) => t.id === open?.template_id) ?? active;
-  const copyBlocker = finishedCopyBlocker(d?.finishedCopy, { geographicArea: areaValue, templateSha256: active?.file_sha256 });
+  const copyBlocker = finishedCopyBlocker(d?.finishedCopy, { geographicArea: areaValue, templateSha256: active?.file_sha256 }, d?.waitOverridden);
+  // The admin compliance override is being used to open signing before the 7 days are over.
+  const overrideInUse = !!sentCopy && !sentCopy.wait_over && !!d?.waitOverridden;
   const blockers = [...sendBlockers({ hasActiveVersion: !!active, geographicArea: areaValue, candidateEmail: d?.email }), ...(copyBlocker ? [copyBlocker] : [])];
 
   const run = async (name: string, fn: () => Promise<void>) => {
@@ -197,7 +202,9 @@ export function FranchiseAgreementCard({ candidateDbId }: { candidateDbId?: stri
             {d!.finishedCopy
               ? <>emailed {when(d!.finishedCopy.sent_at)} · fingerprint {shortFingerprint(d!.finishedCopy.file_sha256)} · {d!.finishedCopy.wait_over
                   ? <>the 7 days are over (signing could open from {formatAgreementDay(d!.finishedCopy.earliest_signing_date)})</>
-                  : <>signing can open on {formatAgreementDay(d!.finishedCopy.earliest_signing_date)}</>}</>
+                  : overrideInUse
+                    ? <span data-testid="fa-wait-override">the compliance override is on, so signing can open now. Without it, signing would open on {formatAgreementDay(d!.finishedCopy.earliest_signing_date)}. The override is saved in the audit trail.</span>
+                    : <>signing can open on {formatAgreementDay(d!.finishedCopy.earliest_signing_date)}</>}</>
               : <>not emailed yet. Send it with the FDD from Step 2 to start the 7 days.</>}
           </p>
 
@@ -299,6 +306,7 @@ export function FranchiseAgreementCard({ candidateDbId }: { candidateDbId?: stri
             <AlertDialogTitle>Send this agreement for signing?</AlertDialogTitle>
             <AlertDialogDescription>
               After sending, the Geographic Area and version are locked. To change them you must cancel and start again.
+              {overrideInUse && <> The 7-day wait is not over yet. You are sending early because the compliance override is on. This is saved in the audit trail.</>}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

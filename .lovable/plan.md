@@ -57,11 +57,18 @@ Your compliance plan asks for stronger proof of four things: that each signer ag
 
 | Phase | Work | Turns |
 |---|---|---|
+| 0 | Small fix found today: an open portal page shows the "Sign your Franchise Agreement" button as soon as staff send for signing, with no reload | 1 (can share a turn with A) |
 | A | Consent wording (version 3), server check of the wording, consent fingerprint | 1 |
 | B | Guaranty tick box and LLC authority tick box, both enforced by the server | 1 |
 | C | Sign-in details saved with each signature, new Signature Record lines | 1 |
 
 I will build one phase at a time and stop for your approval after each.
+
+## Phase 0 detail (the stuck page)
+
+- Found while checking Anna Breyfogle's records: her agreement was sent for signing while her portal page was likely open. The page updates the step by itself, but not the signing button, and the signing page never re-checks.
+- Fix: when the portal gets its normal "something changed" signal, or the tab is opened again, also re-check the signing status and the signing page.
+- No new signals, no polling, and no staff data shown to prospects.
 
 ## Risks and testing
 
@@ -76,6 +83,8 @@ I will build one phase at a time and stop for your approval after each.
 - The new tick-box sentence, the guaranty sentence and the authority sentence come from your plan or follow it closely. Please have counsel confirm them. The authority sentence is my wording.
 
 ## Technical details
+
+- Phase 0: `usePortalPathRefresh` also invalidates `portal-agreement-signing-status`, `portal-agreement` and `portal-agreement-sign`; update `usePortalPathRefresh.test.tsx`.
 
 - Move the consent constants to `supabase/functions/_shared/` and re-export from `src/lib/portalForms/esign.ts`, so browser and server share one wording.
 - `fa-sign`, `fa-sign-link`: validate `consent_text`/`consent_version` against the shared constant; store `consent_sha256` in `fa_events.meta` and `fa_signatures.fields`.

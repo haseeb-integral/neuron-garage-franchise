@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { countersignedText, countersignerFor, progressFileName, setupFromPacket, signedFileName, type FaSetup } from "../../supabase/functions/_shared/faSigning";
 import {
-  FA_FINAL_LAYOUTS, NOT_SIGNED_YET, SEE_RECORD, finalDataFrom, notFinalNote, pdfSafe, signatureRecord, type Measure, type SignatureRow, type SignerRow,
+  FA_FINAL_LAYOUTS, NOT_SIGNED_YET, SEE_RECORD, candidateMailingAddress, finalDataFrom, notFinalNote, pdfSafe, signatureRecord, type Measure, type SignatureRow, type SignerRow,
 } from "../../supabase/functions/_shared/faFinalLayout";
 
 const SHA = "0374af33e861410839353e163077e1055039183f30767bc8034014c9f703dd0d";
@@ -52,6 +52,33 @@ describe("the fully signed agreement", () => {
     expect(data.agreementDate).toBe("December 15, 2026");
     const stamps = FA_FINAL_LAYOUTS[SHA](data, measure);
     expect(stamps.find((s) => s.page === 4 && s.text === "December 15, 2026")).toBeTruthy();
+    expect(stamps.find((s) => s.page === 39 && s.text === "December 15, 2026")).toBeTruthy();
+  });
+  it("prints the LLC name and records address in the notices block", () => {
+    const stamps = FA_FINAL_LAYOUTS[SHA](finalDataFrom(llc, signers, [...prospectSigs, ...counterSigs])!, measure);
+    expect(stamps.some((s) => s.page === 34 && s.text === "XYZ LLC")).toBe(true);
+    expect(stamps.some((s) => s.page === 34 && s.text === "1 Main St, Austin, TX 78701")).toBe(true);
+  });
+  it("uses the candidate mailing address for notices when signing in your own name", () => {
+    const mailing = candidateMailingAddress({ mailing_street: "9 Prospect Rd", mailing_city: "Austin", mailing_state: "TX", mailing_zip: "78701" });
+    const sigs = [...prospectSigs.filter((s) => !["exhibit_c", "exhibit_d"].includes(s.component)), ...counterSigs];
+    const data = finalDataFrom(own, signers, sigs, false, mailing)!;
+    expect(data.noticeAddress).toBe("9 Prospect Rd, Austin, TX 78701");
+    const stamps = FA_FINAL_LAYOUTS[SHA](data, measure);
+    expect(stamps.some((s) => s.page === 34 && s.text === "Susan Doe")).toBe(true);
+    expect(stamps.some((s) => s.page === 34 && s.text === mailing)).toBe(true);
+  });
+  it("keeps long notice details available in the signature record", () => {
+    const long = { ...llc, llc_name: `Long ${"Company ".repeat(30)}LLC`, records_address: `Suite 200, ${"Long Street ".repeat(30)}Austin, TX 78701` };
+    const data = finalDataFrom(long, signers, [...prospectSigs, ...counterSigs])!;
+    const stamps = FA_FINAL_LAYOUTS[SHA](data, measure);
+    expect(stamps.some((s) => s.page === 34 && s.text === SEE_RECORD)).toBe(true);
+    const record = signatureRecord({ versionLabel: "2026", documentSha256: "ab".repeat(32), pageCount: 49, geographicArea: "South Austin",
+      agreementSentAt: null, agreementDate: data.agreementDate, signers, signatures: [...prospectSigs, ...counterSigs],
+      notice: { name: long.llc_name, address: long.records_address },
+    }).map((l) => l.text).join("\n");
+    expect(record).toContain(long.llc_name);
+    expect(record).toContain(long.records_address);
   });
   it("prints the countersignature on the signature page and on Exhibit A", () => {
     const stamps = FA_FINAL_LAYOUTS[SHA](finalDataFrom(llc, signers, [...prospectSigs, ...counterSigs])!, measure);
@@ -122,6 +149,9 @@ describe("the in-progress signed copy", () => {
     }
     expect(stamps.some((s) => s.text.includes("Sam Reed"))).toBe(false);
     expect(stamps.some((s) => s.text === "Member")).toBe(false);
+    expect(stamps.some((s) => s.page === 34 && s.text === "XYZ LLC")).toBe(true);
+    expect(stamps.some((s) => s.page === 34 && s.text === llc.records_address)).toBe(true);
+    expect(stamps.some((s) => s.page === 39 && /December/.test(s.text))).toBe(false);
   });
   it("is marked not final on the record, with who is still to sign", () => {
     const lines = signatureRecord({

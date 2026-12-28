@@ -13,6 +13,8 @@ export interface FinalData {
   setup: FaSetup
   /** The prospect's own name. */
   franchiseeName: string
+  /** Postal address for the franchisee in Section 15.H (Notices). */
+  noticeAddress: string
   franchisee: Partial<Record<FaComponent, SigLine>>
   /** null only on an in-progress copy, before Neuron Garage has signed. */
   countersign: SigLine | null
@@ -41,6 +43,17 @@ export function pdfSafe(input: string): string {
 
 export const longDenverDay = (iso: string) =>
   new Date(iso).toLocaleDateString('en-US', { timeZone: 'America/Denver', year: 'numeric', month: 'long', day: 'numeric' })
+
+export interface CandidateMailingRow {
+  mailing_street?: unknown; mailing_city?: unknown; mailing_state?: unknown; mailing_zip?: unknown
+}
+/** Format the candidate card's mailing address for the notices block. */
+export function candidateMailingAddress(row: CandidateMailingRow | null | undefined): string {
+  const t = (v: unknown) => typeof v === 'string' ? v.trim() : ''
+  const cityState = [t(row?.mailing_city), t(row?.mailing_state)].filter(Boolean).join(', ')
+  return [t(row?.mailing_street), cityState, t(row?.mailing_zip)].filter(Boolean).join(', ')
+    .replace(/, (\d{5}(?:-\d{4})?)$/, ' $1')
+}
 
 /** Break text into rows no wider than the space. A single word that is too wide is cut by characters. */
 export function wrapText(text: string, width: number, size: number, measure: Measure): string[] {
@@ -103,6 +116,17 @@ function layout2026(d: FinalData, measure: Measure): Stamp[] {
   put(4, 109, 551.4, 155, party)
   out.push({ page: 4, x: 114.5, y: llc ? 474.1 : 525.7, text: 'X', size: 10 })
   if (llc) put(4, 353, 474.1, 105, d.setup.llc_state)
+
+  // Section 15.H, Notices: the franchisee's name and postal address in the three blank rows.
+  const noticeText = [party, d.noticeAddress].filter(Boolean).join('\n')
+  const noticeY = [398.6, 384.7, 370.9]
+  const notice = [10, 9, 8, 7, 6].map((size) => ({ size, rows: wrapText(noticeText, 200, size, measure) }))
+    .find((r) => r.rows.length <= 3)
+  if (notice) notice.rows.forEach((text, i) => { if (text) out.push({ page: 34, x: 198, y: noticeY[i], text, size: notice.size }) })
+  else put(34, 198, noticeY[0], 200, SEE_RECORD)
+
+  // The transfer paragraph's agreement date (printed page 36). It stays empty until countersigning.
+  put(39, 292, 653.5, 82, d.agreementDate)
 
   // Signature page (printed page 40).
   if (d.countersign) {
@@ -218,7 +242,7 @@ const line = (s: SignatureRow): SigLine => ({ typed: String(s.fields?.typed_name
  * null when the countersignature or the prospect is missing, so nothing half-signed can be printed as final.
  * inProgress is only for the marked "not final" copy: it allows a missing countersignature and leaves the agreement date blank.
  */
-export function finalDataFrom(setup: FaSetup, signers: SignerRow[], signatures: SignatureRow[], inProgress = false): FinalData | null {
+export function finalDataFrom(setup: FaSetup, signers: SignerRow[], signatures: SignatureRow[], inProgress = false, mailingAddress = ''): FinalData | null {
   const byId = new Map(signers.map((s) => [s.id, s]))
   const franchiseeSigner = signers.find((s) => s.role === 'franchisee')
   const ordered = [...signatures].sort((a, b) => a.signed_at.localeCompare(b.signed_at))
@@ -236,7 +260,9 @@ export function finalDataFrom(setup: FaSetup, signers: SignerRow[], signatures: 
     else if (signer.role === 'owner' && s.component === 'exhibit_d') ownerGuarantors.push(line(s))
   }
   return {
-    agreementDate: counter ? longDenverDay(counter.signed_at) : '', setup, franchiseeName: franchiseeSigner.name, franchisee, countersign: counter ? line(counter) : null,
+    agreementDate: counter ? longDenverDay(counter.signed_at) : '', setup, franchiseeName: franchiseeSigner.name,
+    noticeAddress: setup.signing_as === 'llc' ? setup.records_address : mailingAddress,
+    franchisee, countersign: counter ? line(counter) : null,
     spouses, unmarriedOwners, guarantors: [...(franchisee.exhibit_d ? [franchisee.exhibit_d] : []), ...ownerGuarantors],
   }
 }
@@ -256,6 +282,8 @@ const stamp = (iso: string) =>
 export function signatureRecord(input: {
   versionLabel: string; documentSha256: string; pageCount: number; geographicArea: string; agreementSentAt: string | null
   agreementDate: string; signers: SignerRow[]; signatures: SignatureRow[]
+  /** Section 15.H details, also kept here when the printed block needs the long-text fallback. */
+  notice?: { name: string; address: string }
   /** Only for the marked in-progress copy: when it was made and who still has to sign. */
   inProgress?: { madeAt: string; waitingOn: string[] }
 }): RecordLine[] {
@@ -271,6 +299,10 @@ export function signatureRecord(input: {
     { text: `Agreement version: ${input.versionLabel}`, style: 'body' },
     { text: `Date of the Agreement: ${input.agreementDate || 'Not set yet. It will be the day Neuron Garage countersigns.'}`, style: 'body' },
     { text: `Geographic Area (Exhibit A): ${input.geographicArea}`, style: 'body' },
+    ...(input.notice?.address ? [
+      { text: `Notice recipient (Section 15.H): ${input.notice.name}`, style: 'body' as const },
+      { text: `Notice address: ${input.notice.address}`, style: 'body' as const },
+    ] : []),
     { text: `Document every signer was shown: ${input.pageCount} pages, SHA-256 fingerprint ${input.documentSha256}`, style: 'body' },
     ...(input.agreementSentAt ? [{ text: `That document was emailed to the franchisee on ${stamp(input.agreementSentAt)}`, style: 'body' as const }] : []),
     { text: 'The pages before this record are that same document. The names, dates and details printed on them in blue come from the electronic signatures listed below. Each person signed by typing their full legal name after agreeing to use electronic records and signatures.', style: 'body' },

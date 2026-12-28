@@ -3,7 +3,7 @@
 // replace or be mistaken for the final file that fa-countersign saves.
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { franchiseeComponents, linkSignerDone, setupFromPacket, type OtherRole } from './faSigning.ts'
-import { FA_FINAL_LAYOUTS, finalDataFrom, longDenverDay, notFinalNote, signatureRecord, type SignatureRow, type SignerRow } from './faFinalLayout.ts'
+import { FA_FINAL_LAYOUTS, candidateMailingAddress, finalDataFrom, longDenverDay, notFinalNote, signatureRecord, type SignatureRow, type SignerRow } from './faFinalLayout.ts'
 import { buildFinalPdf } from './faFinalPdf.ts'
 
 const BUCKET = 'franchise-agreements'
@@ -34,11 +34,12 @@ export async function buildProgressCopy(admin: SupabaseClient, packet: ProgressP
   if (!['sent', 'awaiting_others', 'awaiting_countersign'].includes(packet.status)) return { ok: false, reason: 'not_open' }
   const setup = setupFromPacket(packet.entity, packet.exhibit_c)
   if (!setup || !packet.delivery_id) return { ok: false, reason: 'not_ready' }
-  const [{ data: copy }, { data: tpl }, { data: signerRows }, { data: sigRows }] = await Promise.all([
+  const [{ data: copy }, { data: tpl }, { data: signerRows }, { data: sigRows }, { data: candidate }] = await Promise.all([
     admin.from('fa_deliveries').select('id, bucket_path, file_sha256, template_sha256, page_count, sent_at, status').eq('id', packet.delivery_id).maybeSingle(),
     admin.from('fa_templates').select('version_label').eq('id', packet.template_id).maybeSingle(),
     admin.from('fa_signers').select('id, role, name, email, spouse_of, partnered').eq('packet_id', packet.id).order('created_at'),
     admin.from('fa_signatures').select(SIG_COLUMNS).eq('packet_id', packet.id),
+    admin.from('candidates').select('mailing_street, mailing_city, mailing_state, mailing_zip').eq('id', packet.candidate_id).maybeSingle(),
   ])
   if (!copy || copy.status !== 'sent' || !FA_FINAL_LAYOUTS[copy.template_sha256]) return { ok: false, reason: 'not_ready' }
   // Neuron Garage's signature only ever appears on the final file.
@@ -53,7 +54,7 @@ export async function buildProgressCopy(admin: SupabaseClient, packet: ProgressP
   const source = await file.arrayBuffer()
   if (hex(await crypto.subtle.digest('SHA-256', source)) !== copy.file_sha256) throw new Error('finished copy fingerprint mismatch')
 
-  const data = finalDataFrom(setup, signers, signatures, true)
+  const data = finalDataFrom(setup, signers, signatures, true, candidateMailingAddress(candidate))
   if (!data) return { ok: false, reason: 'not_ready' }
   const signedBy = (id: string) => signatures.filter((s) => s.signer_id === id).map((s) => s.component)
   const waitingOn = progressWaitingOn(signers, signedBy, franchiseeComponents(setup))
@@ -61,6 +62,7 @@ export async function buildProgressCopy(admin: SupabaseClient, packet: ProgressP
   const record = signatureRecord({
     versionLabel: tpl?.version_label ?? 'Franchise Agreement', documentSha256: copy.file_sha256, pageCount: copy.page_count,
     geographicArea: packet.geographic_area, agreementSentAt: copy.sent_at, agreementDate: '', signers, signatures,
+    notice: { name: setup.signing_as === 'llc' ? setup.llc_name : data.franchiseeName, address: data.noticeAddress },
     inProgress: { madeAt, waitingOn },
   })
   const pdf = await buildFinalPdf(source, copy.template_sha256, data, record, notFinalNote(longDenverDay(madeAt)))

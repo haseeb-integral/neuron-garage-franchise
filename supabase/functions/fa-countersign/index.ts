@@ -7,7 +7,7 @@ import {
   FA_COUNTERSIGN_STATEMENT, FA_COUNTERSIGN_TITLE, FA_COUNTERSIGN_VERSION, countersignedText, countersignerFor, franchiseeComponents,
   linkSignerDone, setupFromPacket, typedNameMatches, type OtherRole,
 } from '../_shared/faSigning.ts'
-import { FA_FINAL_LAYOUTS, finalDataFrom, longDenverDay, signatureRecord, type SignatureRow, type SignerRow } from '../_shared/faFinalLayout.ts'
+import { FA_FINAL_LAYOUTS, candidateMailingAddress, finalDataFrom, longDenverDay, signatureRecord, type SignatureRow, type SignerRow } from '../_shared/faFinalLayout.ts'
 import { sendSignedCopies, type Actor } from '../_shared/faInvites.ts'
 import { buildFinalPdf } from '../_shared/faFinalPdf.ts'
 
@@ -79,11 +79,12 @@ Deno.serve(async (req) => {
 
     const setup = setupFromPacket(packet.entity, packet.exhibit_c)
     if (!setup || !packet.delivery_id) return json({ error: 'This agreement is missing its signing details. Nothing was changed.' }, 409)
-    const [{ data: copy }, { data: tpl }, { data: signerRows }, { data: sigRows }] = await Promise.all([
+    const [{ data: copy }, { data: tpl }, { data: signerRows }, { data: sigRows }, { data: candidate }] = await Promise.all([
       admin.from('fa_deliveries').select('id, bucket_path, file_sha256, template_sha256, page_count, sent_at, status').eq('id', packet.delivery_id).maybeSingle(),
       admin.from('fa_templates').select('version_label').eq('id', packet.template_id).maybeSingle(),
       admin.from('fa_signers').select('id, role, name, email, spouse_of, partnered, status').eq('packet_id', packet.id).order('created_at'),
       admin.from('fa_signatures').select(SIG_COLUMNS).eq('packet_id', packet.id),
+      admin.from('candidates').select('mailing_street, mailing_city, mailing_state, mailing_zip').eq('id', packet.candidate_id).maybeSingle(),
     ])
     if (!copy || copy.status !== 'sent' || !FA_FINAL_LAYOUTS[copy.template_sha256])
       return json({ error: 'This agreement version is not set up for the final signed copy. Nothing was changed. Please ask for help.' }, 409)
@@ -135,11 +136,12 @@ Deno.serve(async (req) => {
     const { data: allRows, error: aErr } = await admin.from('fa_signatures').select(SIG_COLUMNS).eq('packet_id', packet.id)
     if (aErr) throw new Error(`signature reload failed: ${aErr.code}`)
     const all = (allRows ?? []) as SignatureRow[]
-    const data = finalDataFrom(setup, signers, all)
+    const data = finalDataFrom(setup, signers, all, false, candidateMailingAddress(candidate))
     if (!data) throw new Error('final data incomplete')
     const record = signatureRecord({
       versionLabel: tpl?.version_label ?? 'Franchise Agreement', documentSha256: copy.file_sha256, pageCount: copy.page_count,
       geographicArea: packet.geographic_area, agreementSentAt: copy.sent_at, agreementDate: data.agreementDate, signers, signatures: all,
+      notice: { name: setup.signing_as === 'llc' ? setup.llc_name : data.franchiseeName, address: data.noticeAddress },
     })
     const pdf = await buildFinalPdf(source, copy.template_sha256, data, record)
     if (!pdf) throw new Error('final layout missing')
